@@ -76,9 +76,12 @@ export function createLocalRunner(store: V2Store, options: LocalRunnerOptions) {
       dispatchAction(store, { type: 'UpdatePayload', nodeId: id, payload: { capabilities } });
     }
   }
-  register(runnerId, 'Local Runner', ONTOLOGY_IDS.Runner, capabilities);
-  register(tscId, 'TypeScript', ONTOLOGY_IDS.Verifier, ['shell:tsc']);
-  register(viteId, 'Vite build', ONTOLOGY_IDS.Verifier, ['shell:vite']);
+  function registerTools() {
+    register(runnerId, 'Local Runner', ONTOLOGY_IDS.Runner, capabilities);
+    register(tscId, 'TypeScript', ONTOLOGY_IDS.Verifier, ['shell:tsc']);
+    register(viteId, 'Vite build', ONTOLOGY_IDS.Verifier, ['shell:vite']);
+  }
+  registerTools();
 
   let busy = false;
   function getStatus(): RunnerStatus {
@@ -100,6 +103,8 @@ export function createLocalRunner(store: V2Store, options: LocalRunnerOptions) {
       opSeq: result.opSeq, status: ok ? 'valid' : 'invalid', summary, diagnostics }).result.id;
   }
   async function verifyProject(projectId: string) {
+    // A restore can predate this runner. Register before taking the revision to verify.
+    if ([runnerId, tscId, viteId].some(id => !store.getNode(id))) registerTools();
     const exportResult = exportProject(projectId);
     busy = true;
     try {

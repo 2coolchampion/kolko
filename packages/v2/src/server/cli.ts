@@ -1,9 +1,8 @@
-import { createV2Server } from './http.ts';
+import { bootstrapV2Workspace } from '../self-host/bootstrap.ts';
 
-const port = Number(process.env.KOLKO_V2_PORT ?? 3002);
-const app = createV2Server({
-  dataDir: process.env.KOLKO_V2_DATA_DIR ?? './.kolko-v2-data',
-  staticDir: process.env.KOLKO_V2_STATIC_DIR,
+const port = Number(process.env.KOLKO_V2_PORT || 3002);
+const app = await bootstrapV2Workspace({
+  dataDir: process.env.KOLKO_V2_DATA_DIR || './.kolko-v2-sandbox',
 });
 
 app.server.listen(port, '127.0.0.1', () => {

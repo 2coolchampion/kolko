@@ -5,3 +5,5 @@ export { dispatchAction } from './kernel/actions.ts';
 export * from './compiler/exporter.ts';
 export * from './runner/local-runner.ts';
 export * from './server/http.ts';
+export * from './self-host/seed-v2.ts';
+export { bootstrapV2Workspace } from './self-host/bootstrap.ts';
