@@ -42,6 +42,7 @@ test-results/
 # Local kolko SQLite data
 .kolko-data/
 .kolko-sandbox/
+.kolko-v2-sandbox/
 *.db
 *.db-wal
 *.db-shm

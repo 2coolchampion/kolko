@@ -24,6 +24,7 @@ export default function App() {
   const file = useRef<HTMLInputElement>(null);
   const peeks = usePeeks();
   const v2 = useCradle();
+  const [showLaunch, setShowLaunch] = useState(false);
   const previous = useRef(initialState);
 
   useEffect(() => {
@@ -49,7 +50,7 @@ export default function App() {
   const allows = (id: string) => canOpenAlongside(focusIds, id);
   async function create() {
     try { open((await createEntity({ title: 'Untitled' })).id); }
-    catch (error) { setError(String(error)); }
+    catch (error) { setError(error instanceof Error ? error.message : String(error)); }
   }
 
   const global = { ignoreInputs: true, requireReset: true };
@@ -67,12 +68,15 @@ export default function App() {
     return <div key={item.id} className="entity-row">
       <button onClick={() => open(item.id)}
         onContextMenu={e => { e.preventDefault(); peeks.open(item.id, e.currentTarget); }}>{item.title}</button>
-      <button onClick={e => peeks.open(item.id, e.currentTarget)}>Peek</button>
+      <button aria-label={'Peek ' + item.title} onClick={e => peeks.open(item.id, e.currentTarget)}>Peek</button>
     </div>;
   }
 
   const { recent, roots, orphans } = useMemo(() => discovery(items), [items]);
   const active = activeId ? details.get(activeId) : undefined;
+  const launchNotice = v2.status === 'starting' ? 'Starting Kolko v2...' :
+    v2.status === 'running' && v2.url && v2.pending !== 'stop' &&
+      <>Kolko v2 running · <a href={v2.url} target="_blank" rel="noopener">Open Kolko v2</a></>;
   return <main className="canvas-shell" onKeyDown={event => {
     const field = event.target;
     if (!palette && event.key === 'Escape' && !event.nativeEvent.isComposing && field instanceof HTMLElement &&
@@ -86,8 +90,15 @@ export default function App() {
         <Icon name="search" /><span>Search or run command...</span>
       </button>
     </div>
-    {error && <div role="alert" className="canvas-error">{error}<button onClick={refresh}>Retry</button></div>}
-    {activeId && v2.error && <div role="alert" className="canvas-error">{v2.error}</div>}
+    <div className="canvas-alerts">
+      {error && <div role="alert" className="canvas-error">{error}<button onClick={refresh}>Retry</button></div>}
+      {activeId && v2.error && <div role="alert" className="canvas-error">
+        {v2.error}<button onClick={v2.clearError}>Dismiss</button>
+      </div>}
+      {activeId && showLaunch && !v2.error && launchNotice && <div role="status" className="canvas-status">
+        {launchNotice}<button onClick={() => setShowLaunch(false)}>Dismiss</button>
+      </div>}
+    </div>
     {!activeId ? <div className="canvas-stage">
       <div className="discovery">
         <button className="primary" onClick={create}><Icon name="plus" />New Entity</button>
@@ -121,7 +132,8 @@ export default function App() {
     </PeekStack>
     {palette && <CommandPalette mode={palette} switchMode={show} close={() => show(undefined)}
       items={items} active={active} split={focusIds.length === 1} select={select}
-      create={create} attach={() => file.current?.click()} refresh={refresh} v2={v2}
+      create={create} attach={() => file.current?.click()} refresh={refresh}
+      v2={{ ...v2, launch: () => { setShowLaunch(!!activeId); v2.launch(); } }}
       choose={(id, how) => {
         if (how === 'peek') peeks.open(id);
         else if (how === 'alongside') alongside(id);

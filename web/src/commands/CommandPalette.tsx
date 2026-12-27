@@ -37,6 +37,7 @@ function Modal({ close, children }: { close: () => void; children: ReactNode }) 
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = ref.current!;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialog.showModal();
     moveSearch(dialog, true);
     dialog.querySelector<HTMLElement>('[data-initial]')?.focus();
@@ -45,7 +46,7 @@ function Modal({ close, children }: { close: () => void; children: ReactNode }) 
       moveSearch(dialog, false);
       dialog.close();
       if (document.activeElement === document.body)
-        document.querySelector<HTMLElement>('.palette-trigger')?.focus();
+        (previous?.isConnected ? previous : document.querySelector<HTMLElement>('.palette-trigger'))?.focus();
     };
   }, []);
   return <dialog className="workspace-dialog squircle-xl" aria-label="Command palette" ref={ref}
@@ -54,7 +55,7 @@ function Modal({ close, children }: { close: () => void; children: ReactNode }) 
       if (event.key !== 'Tab' || event.nativeEvent.isComposing) return;
       const controls = [...event.currentTarget.querySelectorAll<HTMLElement>(
         'button,input,select,textarea,summary,a[href],[tabindex="0"]',
-      )].filter(el => !el.matches(':disabled') && el.getClientRects().length);
+      )].filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length);
       const first = controls[0], last = controls.at(-1);
       if (event.shiftKey ? event.target === first : event.target === last) {
         event.preventDefault();
@@ -154,6 +155,9 @@ export function CommandPalette({ mode, switchMode, items, active, split, select,
   function finish(operation: Promise<unknown>) {
     operation.then(() => { refresh(); close(); }).catch(error => setError(error.message));
   }
+  const starting = v2.status === 'starting';
+  const stopping = v2.pending === 'stop';
+  const running = v2.status === 'running';
   const commands = [
     { label: 'New Entity', run: () => { close(); create(); } },
     ...active ? [
@@ -162,12 +166,18 @@ export function CommandPalette({ mode, switchMode, items, active, split, select,
       { label: 'Toggle Root Node', run: () => finish(patchEntity(active.id, { is_root: !active.is_root })) },
     ] : [],
     ...split ? [{ label: 'Open an Entity side by side', run: () => go('Open an Entity side by side') }] : [],
-    ...v2.busy ? [] : [{ label: 'Launch Kolko v2', run: () => {
-      close();
-      if (v2.status === 'running' && v2.url) window.open(v2.url, '_blank', 'noopener');
-      else v2.launch();
-    } }],
-    ...v2.status === 'running' && !v2.busy ? [{ label: 'Stop Kolko v2', run: () => { close(); v2.stop(); } }] : [],
+    {
+      label: stopping ? 'Stopping Kolko v2...' : starting ? 'Starting Kolko v2...'
+        : running ? 'Open Kolko v2' : 'Launch Kolko v2',
+      disabled: starting || stopping,
+      run: () => {
+        if (starting || stopping) return;
+        close();
+        if (running && v2.url) window.open(v2.url, '_blank', 'noopener');
+        else v2.launch();
+      },
+    },
+    ...running && !stopping ? [{ label: 'Stop Kolko v2', run: () => { close(); v2.stop(); } }] : [],
     ...themes.map(choice => ({
       label: 'Theme: ' + choice[0].toUpperCase() + choice.slice(1), checked: theme === choice,
       run: () => { setTheme(choice); close(); },
@@ -245,17 +255,18 @@ export function CommandPalette({ mode, switchMode, items, active, split, select,
             return <div key={i}>
               {top && i === groups.recent.length && <h3>Root Nodes</h3>}
               <div role="option" id={rowId(i)} aria-selected={current === i} aria-label={label}
-                aria-checked={checked}
+                aria-disabled={actions && 'disabled' in action ? action.disabled : undefined} aria-checked={checked}
                 onPointerMove={event => { if (event.pointerType === 'mouse') highlight(i); }}
                 onClick={() => run(i)}
                 onContextMenu={e => { if (search && !group) { e.preventDefault(); run(i, 'peek'); } }}>
                 <div className="option-text"><span>{label}</span></div>
                 {checked && <Icon name="check" size={16} />}
                 {search && !group && <>
-                  <button onClick={e => { e.stopPropagation(); run(i, 'peek'); }}>Peek</button>
-                  {split && item.id !== active?.id && <AlongsideButton open={() => run(i, 'alongside')} />}
+                  <button tabIndex={-1} aria-label={'Peek ' + item.title}
+                    onClick={e => { e.stopPropagation(); run(i, 'peek'); }}>Peek</button>
+                  {split && item.id !== active?.id && <AlongsideButton tabIndex={-1} open={() => run(i, 'alongside')} />}
                 </>}
-                {search && <button aria-label={group ? 'Browse Orphans' : 'Browse children of ' + label} onClick={e => {
+                {search && <button tabIndex={-1} aria-label={group ? 'Browse Orphans' : 'Browse children of ' + label} onClick={e => {
                   e.stopPropagation();
                   browse(term ? [item] : [...path, item]);
                 }}><Icon name="forward" size={16} /></button>}

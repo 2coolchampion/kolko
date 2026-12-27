@@ -29,6 +29,7 @@ test('launch v2 from the v1 Cradle, rebuild the studio from its own graph and re
   const studio = await context.newPage();
   await studio.goto(url);
   const heading = studio.getByRole('heading', { level: 1 });
+  const notice = studio.getByRole('status');
   await expect(heading).toHaveText(original);
   const nav = studio.getByRole('navigation', { name: 'Graph navigator' });
   await expect(nav.getByRole('button', { name: 'Kolko v2.0' })).toBeVisible();
@@ -36,23 +37,26 @@ test('launch v2 from the v1 Cradle, rebuild the studio from its own graph and re
 
   const draft = nav.getByRole('button', { name: 'Loose draft' });
   const orphans = nav.getByRole('button', { name: 'Orphans (1)' });
-  await expect(orphans).toHaveCount(0);
+  const empty = nav.getByRole('button', { name: 'Orphans (0)' });
+  const back = nav.getByRole('button', { name: /Back to Roots/ });
+  await expect(empty).toBeVisible();
   await nav.getByText('+ New Node', { exact: true }).click();
   await nav.getByLabel('Node title').fill('Loose draft');
   await nav.getByRole('button', { name: 'Create', exact: true }).click();
   // Creation opens Orphans. Return to the roots and browse back into the group.
   await expect(draft).toBeVisible();
-  await orphans.click();
+  await back.click();
+  await expect(orphans).toBeVisible();
   await expect(draft).toHaveCount(0);
   await orphans.click();
   await draft.click();
   const index = studio.getByRole('checkbox', { name: 'Index' });
   await index.click();
   await expect(index).toBeChecked();
-  await expect(orphans).toHaveCount(0);
   await expect(draft).toHaveCount(0);
-  await nav.getByRole('button', { name: 'Orphans (0)' }).click();
+  await back.click();
   await expect(draft).toBeVisible();
+  await expect(empty).toBeVisible();
 
   await studio.getByLabel('Checkpoint name').fill(checkpoint);
   await studio.getByRole('button', { name: 'Save Checkpoint' }).click();
@@ -66,7 +70,7 @@ test('launch v2 from the v1 Cradle, rebuild the studio from its own graph and re
   await expect(template).toHaveValue(`export const WORKSPACE_BANNER = '${original}';`);
   await template.fill(`export const WORKSPACE_BANNER = '${edited}';`);
   await studio.getByRole('button', { name: 'Save Template' }).click();
-  await expect(studio.getByRole('status')).toHaveText('UpdatePayload saved');
+  await expect(notice).toHaveText('UpdatePayload saved');
 
   await search.fill('formatHeaderTitle');
   await nav.getByRole('button', { name: 'formatHeaderTitle' }).click();
@@ -74,21 +78,24 @@ test('launch v2 from the v1 Cradle, rebuild the studio from its own graph and re
   await expect(symbol).toHaveValue('formatHeaderTitle');
   await symbol.fill('formatStudioHeader');
   await studio.getByRole('button', { name: 'RenameSymbol', exact: true }).click();
-  await expect(studio.getByRole('status')).toHaveText('RenameSymbol saved');
+  await expect(notice).toHaveText('RenameSymbol saved');
 
   await studio.getByRole('button', { name: 'Preview Export' }).click();
   const preview = studio.getByRole('dialog', { name: 'Export preview' });
+  await expect(preview).toBeVisible();
   await preview.getByRole('button', { name: 'src/App.tsx', exact: true }).click();
   const source = preview.locator('pre');
   await expect(source).toContainText("import { formatOpBadge, formatStudioHeader } from './branding';");
   await expect(source).toContainText('<h1>{formatStudioHeader()}</h1>');
   await expect(source).not.toContainText('formatHeaderTitle');
   await preview.getByRole('button', { name: 'Close' }).click();
+  await expect(preview).toBeHidden();
 
   await expect(heading).toHaveText(original);
   await rebuild(studio, edited);
+  studio.once('dialog', dialog => dialog.accept());
   await restore.click();
-  await expect(studio.getByRole('status')).toHaveText('Checkpoint restored. Rebuild to run the restored source.');
+  await expect(notice).toHaveText('Checkpoint restored. Rebuild to run the restored source.');
   await expect(symbol).toHaveValue('formatHeaderTitle');
   await expect(heading).toHaveText(edited);
   await rebuild(studio, original);

@@ -81,6 +81,25 @@ test('concurrent and repeated launches share one healthy, isolated process until
   expect(() => process.kill(first.pid!, 0)).toThrow(/ESRCH/);
 });
 
+test('a personal v1 workspace defaults to the separate repo sandbox', () => {
+  for (const v1DataDir of [join(dir, '.kolko-data'), join(dir, '.kolko-data', 'nested')]) {
+    const personal = createV2Cradle({ v1DataDir, repoRoot: dir, cliPath });
+    expect(personal.getStatus().dataDir).toBe(join(dir, '.kolko-v2-sandbox'));
+  }
+});
+
+test('rejects a v2 override inside personal data, including through a symlink', async () => {
+  const personal = join(dir, '.kolko-data');
+  const alias = join(dir, 'alias');
+  mkdirSync(personal);
+  symlinkSync(personal, alias);
+  for (const path of [personal, alias]) {
+    vi.stubEnv('KOLKO_V2_DATA_DIR', join(path, 'sub'));
+    cradle = createV2Cradle({ v1DataDir: dir, repoRoot: dir, cliPath });
+    expect(await cradle.launch()).toMatchObject({ status: 'error', pid: null, error: expect.stringMatching(/isolated/) });
+  }
+});
+
 test('rejects v1 storage and aliases before spawning', async () => {
   const db = join(dir, 'kolko.db');
   writeFileSync(db, 'v1');
@@ -111,6 +130,16 @@ test('stop reaps even a child that ignores SIGTERM', async () => {
   expect(() => process.kill(pid!, 0)).toThrow(/ESRCH/);
 });
 
+test('a missing CLI or working directory reports a prompt launch error', async () => {
+  const missing = join(dir, 'missing');
+  for (const options of [{ cliPath: missing, repoRoot: dir }, { cliPath, repoRoot: missing }]) {
+    cradle = createV2Cradle({ v1DataDir: dir, ...options });
+    expect(await cradle.launch()).toMatchObject({
+      status: 'error', pid: null, error: expect.stringMatching(/MODULE_NOT_FOUND|ENOENT/),
+    });
+  }
+}, 2000);
+
 test('startup failures preserve recent diagnostics and can be retried', async () => {
   const script = readFileSync(cliPath);
   writeFileSync(cliPath, "console.error('bootstrap failed'); process.exitCode = 1;");
@@ -118,6 +147,32 @@ test('startup failures preserve recent diagnostics and can be retried', async ()
   expect(failed).toMatchObject({ status: 'error', error: expect.stringContaining('bootstrap failed'), pid: null });
   writeFileSync(cliPath, script);
   expect((await cradle.launch()).status).toBe('running');
+});
+
+test('stopping during bootstrap kills a stubborn build process even after the CLI exits', async () => {
+  writeFileSync(cliPath, `
+    import { spawn } from 'node:child_process';
+    spawn(process.execPath, ['-e', \`
+      process.on('SIGTERM', () => {});
+      require('node:fs').writeFileSync('build.pid', String(process.pid));
+      setTimeout(() => {}, 10000);
+    \`], { stdio: 'ignore' });
+  `);
+  const pending = cradle.launch();
+  const pid = await vi.waitFor(() => {
+    const pid = Number(readFileSync(join(dir, 'build.pid'), 'utf8'));
+    if (!Number.isInteger(pid) || pid <= 0) throw Error('Waiting for build PID');
+    return pid;
+  });
+  try {
+    await cradle.stop();
+    expect((await pending).status).toBe('stopped');
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(/ESRCH/));
+  } catch (failure) {
+    try { process.kill(pid, 'SIGKILL'); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; }
+    throw failure;
+  }
 });
 
 test('stopping a pending launch cancels it and leaves no process', async () => {

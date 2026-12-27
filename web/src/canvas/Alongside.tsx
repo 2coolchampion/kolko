@@ -3,8 +3,8 @@ export function canOpenAlongside(focusIds: string[], id: string) {
 }
 
 // navigate('alongside') appends the new pane on the right.
-export function AlongsideButton({ open }: { open: () => void }) {
-  return <button type="button" className="open-alongside" aria-label="Open alongside"
+export function AlongsideButton({ open, tabIndex }: { open: () => void; tabIndex?: number }) {
+  return <button type="button" className="open-alongside" aria-label="Open alongside" tabIndex={tabIndex}
     onClick={event => { event.stopPropagation(); open(); }}>
     <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor"
       strokeWidth="1.4" aria-hidden="true">

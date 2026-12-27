@@ -33,7 +33,7 @@ test('toggle Root Node and keep the root on the resting canvas', async ({ app, p
   await root.click();
   await expect(root).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
-  await page.getByRole('region', { name: 'Root Nodes' }).getByRole('button', { name: 'Module' }).click();
+  await page.getByRole('region', { name: 'Root Nodes' }).getByRole('button', { name: 'Module', exact: true }).click();
   await expect(root).toHaveAttribute('aria-pressed', 'true');
 });
 

@@ -30,16 +30,24 @@ function canonical(path: string): string {
 
 function checkIsolation(v1DataDir: string, dataDir: string) {
   const unsafe = Error('Kolko v2 needs an isolated workspace outside the v1 database and blobs.');
-  if (basename(dataDir) === '.kolko-data' || dataDir.split(sep).includes('kolko.db')) throw unsafe;
+  const protectedPath = (path: string) => path.split(sep).some(part => part === '.kolko-data' || part === 'kolko.db');
+  if (protectedPath(dataDir)) throw unsafe;
   const v1 = canonical(resolve(v1DataDir));
   const v2 = canonical(dataDir);
   const blobs = canonical(join(v1, 'blobs'));
-  if (v2 === v1 || v1.startsWith(v2 + sep) || basename(v2) === '.kolko-data' ||
-      v2.split(sep).includes('kolko.db') || (v2 + sep).startsWith(blobs + sep)) throw unsafe;
+  if (v2 === v1 || v1.startsWith(v2 + sep) || protectedPath(v2) || (v2 + sep).startsWith(blobs + sep)) throw unsafe;
   const entry = (name: string) => lstatSync(join(v2, name), { throwIfNoEntry: false });
   const db = entry('kolko-v2.db');
   if (entry('kolko.db') || (db && (!db.isFile() || db.nlink > 1)) ||
       entry('dist')?.isSymbolicLink() || entry('export')?.isSymbolicLink()) throw unsafe;
+}
+
+function signalGroup(pid: number, signal: NodeJS.Signals | 0) {
+  try { return process.kill(-pid, signal); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false;
+    throw error;
+  }
 }
 
 async function freePort(preferred: number): Promise<number> {
@@ -72,7 +80,9 @@ async function waitForHealth(url: string, signal: AbortSignal) {
 export function createV2Cradle(options: CradleOptions) {
   const { repoRoot, v1DataDir } = options;
   const workspace = options.v2DataDir ?? process.env.KOLKO_V2_DATA_DIR;
-  const dataDir = workspace ? resolve(workspace) : resolve(v1DataDir, 'v2-workspace');
+  const dataDir = workspace ? resolve(workspace) : resolve(v1DataDir).split(sep).includes('.kolko-data')
+    ? resolve(repoRoot, '.kolko-v2-sandbox')
+    : resolve(v1DataDir, 'v2-workspace');
   const cliPath = options.cliPath ?? resolve(repoRoot, 'packages/v2/src/server/cli.ts');
   const stopped: V2CradleStatus = { status: 'stopped', url: null, port: null, dataDir, pid: null, error: null };
   let state = stopped;
@@ -97,7 +107,7 @@ export function createV2Cradle(options: CradleOptions) {
       const url = 'http://127.0.0.1:' + port;
       const { KOLKO_DATA_DIR, ...env } = process.env;
       const child = spawn(process.execPath, [cliPath], {
-        cwd: repoRoot, stdio: ['ignore', 'pipe', 'pipe'],
+        cwd: repoRoot, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
         env: { ...env, KOLKO_V2_DATA_DIR: dataDir, KOLKO_V2_PORT: String(port) },
       });
       state = { ...state, port, pid: child.pid ?? null };
@@ -105,7 +115,10 @@ export function createV2Cradle(options: CradleOptions) {
         stream.setEncoding('utf8').on('data', chunk => { tail = (tail + chunk).slice(-4096); });
       }
       const closed = new Promise<void>(done => {
-        child.on('error', error => startup.abort(error));
+        child.once('error', error => {
+          startup.abort(error);
+          done();
+        });
         child.once('exit', (code, exitSignal) => {
           startup.abort(Error('Kolko v2 exited with ' + (exitSignal ?? code)));
           if (state.status === 'running') {
@@ -116,10 +129,20 @@ export function createV2Cradle(options: CradleOptions) {
         child.once('close', done);
       });
       terminate = async () => {
-        child.kill('SIGTERM');
-        const force = setTimeout(() => child.kill('SIGKILL'), 2000);
+        const { pid } = child;
+        if (pid === undefined) return;
+        if (signalGroup(pid, 'SIGTERM')) {
+          // A build can outlive the CLI and close its inherited pipes early.
+          const deadline = performance.now() + 2000;
+          while (signalGroup(pid, 0)) {
+            if (performance.now() >= deadline) {
+              signalGroup(pid, 'SIGKILL');
+              break;
+            }
+            await sleep(50);
+          }
+        }
         await closed;
-        clearTimeout(force);
       };
       await waitForHealth(url, signal);
       signal.throwIfAborted();
@@ -150,6 +173,7 @@ export function createV2Cradle(options: CradleOptions) {
     stopping = (async () => {
       await starting;
       await terminate?.();
+      terminate = undefined;
       state = stopped;
       return getStatus();
     })().finally(() => { stopping = undefined; });
