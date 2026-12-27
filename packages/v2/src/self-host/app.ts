@@ -13,22 +13,40 @@ export const app: SeedModule = {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  function select(id: string) {
-    location.hash = id;
+  const [draft, setDraft] = useState<string>();
+  const [resetSeq, setResetSeq] = useState(0);
+  const dirty = draft !== undefined;
+  function canDiscard() {
+    return !dirty || window.confirm('Discard unsaved code edits?');
+  }
+  function navigate(id: string, push = true) {
+    if (push && location.hash !== '#' + id) history.pushState(null, '', '#' + id);
+    setDraft(undefined);
     setSelection(id);
     document.querySelector('main')?.scrollTo(0, 0);
   }
-  async function refresh() {
-    setState(await ${ref(ids.fetchStateBlock)}());
+  function select(id: string, push = true) {
+    if (id === selection) return true;
+    if (!canDiscard()) return false;
+    navigate(id, push);
+    return true;
   }
+  async function refresh() {
+    const next = await ${ref(ids.fetchStateBlock)}();
+    setState(next);
+    return next.opSeq;
+  }
+  useEffect(() => { void perform('open', refresh); }, []);
   useEffect(() => {
-    refresh().catch(e => setError(String(e)));
-    const navigate = () => setSelection(location.hash.slice(1));
-    window.addEventListener('hashchange', navigate);
-    return () => window.removeEventListener('hashchange', navigate);
-  }, []);
+    function onHashChange() {
+      const id = location.hash.slice(1) || '${ids.formatHeaderTitleBlock}';
+      if (!select(id, false)) history.replaceState(null, '', '#' + selection);
+    }
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [selection, dirty]);
 
-  async function perform(label: string, work: () => Promise<void>) {
+  async function perform(label: string, work: () => Promise<unknown>) {
     if (pending) return false;
     setPending(label);
     setError('');
@@ -43,17 +61,23 @@ export const app: SeedModule = {
       setPending('');
     }
   }
-  function send(action: ${ref(ids.actionType)}) {
+  async function send(action: ${ref(ids.actionType)}) {
+    const reset = action.type === 'RestoreCheckpoint' || action.type === 'UndoOp';
+    const discard = reset || action.type === 'RenameSymbol' || action.type === 'CreateNode' || action.type === 'DeleteNode';
+    if (pending || (discard && !canDiscard())) return false;
     return perform(action.type, async () => {
       const { result } = await ${ref(ids.dispatchActionBlock)}(action);
-      await refresh();
-      if (action.type === 'CreateNode' && result.id) select(result.id);
-      if (action.type === 'ExtractCodeBlock' && result.newBlockId) select(result.newBlockId);
+      const seq = await refresh();
+      if (reset) setResetSeq(seq);
+      if (discard || (action.type === 'UpdatePayload' && 'template' in action.payload)) setDraft(undefined);
+      if (action.type === 'CreateNode' && result.id) navigate(result.id);
+      if (action.type === 'ExtractCodeBlock' && result.newBlockId) navigate(result.newBlockId);
       if (action.type === 'RestoreCheckpoint') setNotice('Checkpoint restored. Rebuild to run the restored source.');
       else setNotice(action.type + ' saved');
     });
   }
   function run(task: 'preview' | 'export' | 'verify' | 'rebuild') {
+    if (task === 'rebuild' && !canDiscard()) return;
     perform(task, async () => {
       if (task === 'preview') {
         setPreview(await ${ref(ids.fetchPreviewBlock)}(projectId));
@@ -67,10 +91,13 @@ export const app: SeedModule = {
     });
   }
 
-  if (!state) return <main>{error || 'Opening workspace…'}</main>;
+  if (!state) return <main>{error ? <>
+    <p role="alert">{error}</p>
+    <button disabled={!!pending} onClick={() => perform('open', refresh)}>Retry</button>
+  </> : 'Opening workspace…'}</main>;
   const nodes = new Map(state.nodes.map(node => [node.id, node]));
   const selected = nodes.get(selection) ?? nodes.get(projectId);
-  const props = { state, nodes, selected, select, send };
+  const props = { state, nodes, selected, select, send, pending };
   return <>
     <header>
       <svg viewBox="0 0 32 32" width="32" aria-hidden="true">
@@ -83,12 +110,13 @@ export const app: SeedModule = {
       <code>{${ref(ids.formatOpBadgeBlock)}(state.opSeq)}</code>
     </header>
     {error && <div role="alert">{error}<button onClick={() => setError('')}>Dismiss</button></div>}
-    <fieldset className="studio" disabled={!!pending}>
+    <fieldset className="studio" aria-busy={!!pending}>
       <${ref(ids.graphNavigatorBlock)} {...props} />
       <main>
-        {selected ? <div key={selected.id} className="stack">
+        {selected ? <div key={selected.id + resetSeq} className="stack">
           <${ref(ids.nodeInspectorBlock)} {...props} selected={selected}>
-            <${ref(ids.codeBlockEditorBlock)} key={selected.payload.template} {...props} selected={selected} />
+            <${ref(ids.codeBlockEditorBlock)} key={selected.payload.template} {...props} selected={selected}
+              draft={draft} setDraft={setDraft} />
           </${ref(ids.nodeInspectorBlock)}>
         </div> : <p>Select a node to inspect it.</p>}
       </main>

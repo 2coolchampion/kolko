@@ -9,7 +9,7 @@ export const editor: SeedModule = {
     block(ids.parseReferencePillsBlock, 'parseReferencePills', 'function', String.raw`export function parseReferencePills(template: string) {
   return Array.from(template.matchAll(/\{\{ref:([0-9a-f-]+)\}\}/gi), match => match[1]);
 }`),
-    block(ids.moduleEditorBlock, 'ModuleEditor', 'component', `export function ModuleEditor({ state, selected, nodes, select, send }:
+    block(ids.moduleEditorBlock, 'ModuleEditor', 'component', `export function ModuleEditor({ state, selected, nodes, select, send, pending }:
   ${ref(ids.studioPropsType)} & { selected: ${ref(ids.nodeType)} }) {
   const { id, payload } = selected;
   const raw = payload.rawContent !== undefined;
@@ -37,7 +37,7 @@ export const editor: SeedModule = {
   }
   return <section className="stack">
     <h2>{payload.filePath} <code className="tag">{payload.language}</code></h2>
-    <form key={payload.rawContent ?? payload.header} onSubmit={e => {
+    <form key={state.opSeq} onSubmit={e => {
       e.preventDefault();
       const content = new FormData(e.currentTarget).get('content');
       send({ type: 'UpdatePayload', nodeId: id, payload: raw ? { rawContent: content } : { header: content } });
@@ -45,7 +45,7 @@ export const editor: SeedModule = {
       <h3>{raw ? 'File content' : 'Header'}</h3>
       <textarea className="source" name="content" aria-label="Module source" spellCheck={false}
         rows={raw ? 14 : 3} defaultValue={payload.rawContent ?? payload.header ?? ''} />
-      <button>{raw ? 'Save File' : 'Save Header'}</button>
+      <button disabled={!!pending}>{raw ? 'Save File' : 'Save Header'}</button>
     </form>
     {!raw && <>
       <h3>Code blocks · {blocks.length}</h3>
@@ -55,8 +55,8 @@ export const editor: SeedModule = {
           <div className="row">
             <button className="jump" onClick={() => select(node.id)}>{node.title}</button>
             <small>{node.payload.blockKind}</small>
-            <button className="end" aria-label={'Move Up ' + node.title} disabled={!i} onClick={() => move(i, -1)}>↑</button>
-            <button aria-label={'Move Down ' + node.title} disabled={i === blocks.length - 1} onClick={() => move(i, 1)}>↓</button>
+            <button className="end" aria-label={'Move Up ' + node.title} disabled={!!pending || !i} onClick={() => move(i, -1)}>↑</button>
+            <button aria-label={'Move Down ' + node.title} disabled={!!pending || i === blocks.length - 1} onClick={() => move(i, 1)}>↓</button>
           </div>
           <code>{node.payload.template?.split('\\n')[0]}</code>
         </article>;
@@ -69,31 +69,44 @@ export const editor: SeedModule = {
           payload: { symbolName: name, blockKind: 'const', exported: true, template: 'export const ' + name + ' = null;' } });
       }}>
         <input required placeholder="New symbol" aria-label="New symbol" value={name} onChange={e => setName(e.target.value)} />
-        <button>Add Code Block</button>
+        <button disabled={!!pending}>Add Code Block</button>
       </form>
     </>}
   </section>;
 }`),
-    block(ids.codeBlockEditorBlock, 'CodeBlockEditor', 'component', String.raw`export function CodeBlockEditor(props: ${ref(ids.studioPropsType)} & { selected: ${ref(ids.nodeType)} }) {
-  const { state, selected, nodes, select, send } = props;
+    block(ids.codeBlockEditorBlock, 'CodeBlockEditor', 'component', String.raw`export function CodeBlockEditor(props: ${ref(ids.studioPropsType)} & {
+  selected: ${ref(ids.nodeType)}; draft?: string; setDraft: (value?: string) => void;
+}) {
+  const { state, selected, nodes, select, send, pending, draft, setDraft } = props;
   const { id, kind, payload } = selected;
-  const saved = payload.template ?? '';
-  const [text, setText] = useState(saved);
+  const original = payload.template ?? '';
+  const saved = original.replace(/\r\n?/g, '\n');
+  const text = draft ?? saved;
+  const setText = (next: string) => setDraft(next === saved ? undefined : next);
+  const focused = useRef(false);
   const [target, setTarget] = useState('');
   const [symbol, setSymbol] = useState('');
   const [range, setRange] = useState([0, 0]);
   const input = useRef<HTMLTextAreaElement>(null);
   if (kind === 'code_module') return <${ref(ids.moduleEditorBlock)} {...props} />;
   if (kind !== 'code_block') return null;
-  const refs = ${ref(ids.parseReferencePillsBlock)}(text);
+  const refs = [...new Set(${ref(ids.parseReferencePillsBlock)}(text))];
   const diagnostics = state.diagnostics.filter(d => d.nodeId === id);
   const [startOffset, endOffset] = range;
   const snippet = saved.slice(startOffset, endOffset);
+  // The textarea counts a CRLF as one character. The kernel slices the original template.
+  function originalOffset(offset: number) {
+    let index = 0;
+    for (let i = 0; i < offset; i++) index += original.startsWith('\r\n', index) ? 2 : 1;
+    return index;
+  }
   function insert() {
     const area = input.current!;
     const pill = '{{' + 'ref:' + target + '}}';
-    const offset = area.selectionStart + pill.length;
-    setText(text.slice(0, area.selectionStart) + pill + text.slice(area.selectionEnd));
+    const start = focused.current ? area.selectionStart : text.length;
+    const end = focused.current ? area.selectionEnd : text.length;
+    const offset = start + pill.length;
+    setText(text.slice(0, start) + pill + text.slice(end));
     requestAnimationFrame(() => { area.focus(); area.setSelectionRange(offset, offset); });
   }
   return <section className="stack">
@@ -108,9 +121,9 @@ export const editor: SeedModule = {
     <div className="row wrap">
       <h3>Live reference pills</h3>
       {refs.length === 0 && <small>No references</small>}
-      {refs.map((ref, i) => {
+      {refs.map(ref => {
         const node = nodes.get(ref);
-        return <button className="pill" key={i} title={ref} disabled={!node} onClick={() => select(ref)}>
+        return <button className="pill" key={ref} title={ref} disabled={!node} onClick={() => select(ref)}>
           ↗ {node?.payload.symbolName ?? node?.title ?? 'Missing'} <small>{ref.slice(-6)}</small>
         </button>;
       })}
@@ -119,6 +132,7 @@ export const editor: SeedModule = {
       <div className="row"><code>Template</code><small className="end">{text === saved ? 'Saved' : 'Unsaved'}</small></div>
       <textarea className="source" ref={input} aria-label="Code template" spellCheck={false} value={text}
         rows={Math.min(22, Math.max(6, text.split('\n').length + 1))}
+        readOnly={!!pending} onFocus={() => { focused.current = true; }}
         onSelect={e => setRange([e.currentTarget.selectionStart, e.currentTarget.selectionEnd])}
         onChange={e => setText(e.target.value)} />
     </div>
@@ -128,8 +142,8 @@ export const editor: SeedModule = {
         {state.nodes.filter(n => n.kind === 'code_block').map(n =>
           <option value={n.id} key={n.id}>{n.payload.symbolName} · {n.id.slice(-6)}</option>)}
       </select>
-      <button disabled={!target} onClick={insert}>Insert Reference Pill</button>
-      <button className="primary" disabled={text === saved}
+      <button disabled={!!pending || !target} onClick={insert}>Insert Reference Pill</button>
+      <button className="primary" disabled={!!pending || text === saved}
         onClick={() => send({ type: 'UpdatePayload', nodeId: id, payload: { template: text } })}>Save Template</button>
     </div>
     <details>
@@ -138,12 +152,14 @@ export const editor: SeedModule = {
       <pre>{text === saved ? snippet || 'No selection' : 'Save your template before extracting.'}</pre>
       <form className="row" onSubmit={e => {
         e.preventDefault();
-        send({ type: 'ExtractCodeBlock', sourceBlockId: id, startOffset, endOffset, newSymbolName: symbol,
-          newBlockKind: 'const', exported: true, extractedTemplate: 'export const ' + symbol + ' = ' + snippet + ';' });
+        const newSymbolName = symbol.trim();
+        send({ type: 'ExtractCodeBlock', sourceBlockId: id, newSymbolName,
+          startOffset: originalOffset(startOffset), endOffset: originalOffset(endOffset),
+          newBlockKind: 'const', exported: true, extractedTemplate: 'export const ' + newSymbolName + ' = ' + snippet + ';' });
       }}>
         <input required placeholder="Extracted symbol" aria-label="Extracted symbol" value={symbol}
           onChange={e => setSymbol(e.target.value)} />
-        <button disabled={text !== saved || !snippet.trim()}>Extract Block</button>
+        <button disabled={!!pending || text !== saved || !snippet.trim() || !symbol.trim()}>Extract Block</button>
       </form>
     </details>
   </section>;

@@ -83,8 +83,11 @@ function execute(store: V2Store, tx: Transaction, action: SemanticAction) {
       const item = active(action.nodeId);
       const { node } = item;
       if (action.type === 'RenameSymbol') {
+        check(node.kind !== 'link', 'nodeId');
         node.title = action.newName;
+        if (node.kind === 'code_module') node.payload.filePath = action.newName;
         if (node.kind === 'code_block') {
+          validatePayload(node.kind, { ...node.payload, symbolName: action.newName });
           node.payload.template = renameDeclaration(node.payload as CodeBlockPayload, action.newName);
           node.payload.symbolName = action.newName;
         }
@@ -179,7 +182,9 @@ function execute(store: V2Store, tx: Transaction, action: SemanticAction) {
       check(payload.opSeq <= store.getCurrentOpSeq(), 'opSeq');
       const result = create('event', payload.summary, payload);
       const targets = new Set([payload.targetId, ...(payload.diagnostics ?? []).map(d => d.nodeId)]);
-      for (const id of targets) if (id) connect(result.id, id, 'targets');
+      for (const id of targets) {
+        if (id && (id === payload.targetId || tx.get(id)?.node.deleted_at === null)) connect(result.id, id, 'targets');
+      }
       if (payload.verifierId) connect(result.id, payload.verifierId, 'verified_by');
       return { result, target: result.id };
     }

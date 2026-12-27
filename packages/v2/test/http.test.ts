@@ -8,7 +8,7 @@ import { workspace } from './fixture.ts';
 
 // When listen(2) is forbidden, connect the real HTTP client and server through two
 // inherited, bidirectional pipes. The child only relays bytes between the descriptors.
-async function pipeRequest(server: Server, url: string, init?: RequestInit) {
+async function pipeRequest(server: Server, url: string, init?: RequestInit, remoteAddress?: string) {
   const relay = spawn(process.execPath, ['-e', `
     const { createReadStream, createWriteStream } = require('node:fs');
     for (const [from, to] of [[3, 4], [4, 3]]) {
@@ -19,6 +19,7 @@ async function pipeRequest(server: Server, url: string, init?: RequestInit) {
   const input = new Request(url, init);
   const bytes = Buffer.from(await input.arrayBuffer());
   try {
+    if (remoteAddress) Object.defineProperty(relay.stdio[3], 'remoteAddress', { value: remoteAddress });
     server.emit('connection', relay.stdio[3]);
     return await new Promise<Response>((done, fail) => {
       relay.on('error', fail);
@@ -65,7 +66,7 @@ async function start() {
     expect(response.status, JSON.stringify(data)).toBe(expected);
     return data;
   }
-  return { api, request, base, staticDir, dataDir };
+  return { api, request, base, staticDir, dataDir, server: server.server };
 }
 
 test('loopback API exposes graph state, actions, search, history and static SPA with containment', async () => {
@@ -97,7 +98,7 @@ test('bad input, missing nodes, and cycle conflicts have distinct errors and do 
   await api('actions', { type: 'CreateLink', sourceId: id, targetId: id }, 409);
   await api('runner/verify', {}, 400);
   await api('oplog?limit=-1', undefined, 400);
-  expect((await request(base + '/api/v2/actions', { method: 'POST', body: '{' })).status).toBe(400);
+  expect((await request(base + '/api/v2/actions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{' })).status).toBe(400);
   expect((await api('health')).opSeq).toBe(op_seq);
 });
 
@@ -125,3 +126,25 @@ test('preview, export, verify and rebuild swap the active static directory only 
   expect((await api('runner/rebuild', { projectId })).diagnostics[0].nodeId).toBe(nodeId);
   expect(await (await request(base)).text()).toContain('new UI');
 }, 30000);
+
+test('API writes require local, same-origin JSON and history omits inverse snapshots', async () => {
+  const { base, api, request, server } = await start();
+  const url = base + '/api/v2/actions';
+  const body = JSON.stringify({ type: 'CreateNode', title: 'local' });
+  const post = (headers: Record<string, string>) => request(url, { method: 'POST', headers, body });
+  const json = { 'content-type': 'application/json; charset=utf-8' };
+  const before = (await api('health')).opSeq;
+  const init = { method: 'POST', headers: json, body };
+  expect((await pipeRequest(server, url, init, '192.0.2.1')).status).toBe(403);
+  for (const origin of ['', 'null', 'https://other.example']) {
+    expect((await post({ ...json, origin })).status).toBe(403);
+  }
+  expect((await post({ ...json, 'sec-fetch-site': 'cross-site' })).status).toBe(403);
+  expect((await post({ 'content-type': 'text/plain' })).status).toBe(400);
+  expect((await request(url, { method: 'POST', body: new TextEncoder().encode(body) })).status).toBe(400);
+  const exportRequest = { method: 'POST', body: JSON.stringify({ projectId: 'missing' }) };
+  expect((await request(base + '/api/v2/runner/export', exportRequest)).status).toBe(400);
+  expect((await api('health')).opSeq).toBe(before);
+  expect((await post({ ...json, origin: base.toUpperCase() })).status).toBe(200);
+  expect((await api('oplog?limit=1')).opLog[0]).not.toHaveProperty('inverse');
+});

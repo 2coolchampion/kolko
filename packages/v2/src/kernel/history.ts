@@ -57,10 +57,10 @@ export function undo(store: V2Store, tx: Transaction, seq: number) {
     tx.put(current);
   }
   if (removed.size) {
-    for (const node of store.listNodes()) {
+    for (const node of store.listNodes({ includeDeleted: true })) {
       const current = tx.get(node.id);
       if (!current) continue;
-      const text = JSON.stringify(current.node.payload);
+      const text = JSON.stringify([current.node.payload, current.link?.slots]);
       for (const id of removed) if (text.includes('{{ref:' + id + '}}')) conflict('Node still referenced');
     }
   }

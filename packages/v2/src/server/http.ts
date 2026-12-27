@@ -89,10 +89,15 @@ export function createV2Server(options: V2ServerOptions) {
       check(path.startsWith('/') && !path.split('/').includes('..') && !/[\0\\]/.test(path), 'path');
       if (!/^\/api\/v2(?:\/|$)/.test(path)) return serve(activeStaticDir, path, method, res);
       // The local build endpoint executes trusted project code. Reject cross-origin browser requests.
-      const { host, origin } = req.headers;
-      if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host ?? '') || (origin && origin !== 'http://' + host)) {
+      const { host = '', origin } = req.headers;
+      const { remoteAddress } = req.socket;
+      if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host) ||
+        (remoteAddress !== undefined && !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remoteAddress)) ||
+        (origin !== undefined && origin.toLowerCase() !== 'http://' + host.toLowerCase()) ||
+        req.headers['sec-fetch-site'] === 'cross-site') {
         throw new V2StoreError(403, 'forbidden', 'Local requests only');
       }
+      if (method === 'POST') check(/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? ''), 'content-type');
       const route = path.slice('/api/v2/'.length);
       const query = new URLSearchParams(url.slice(raw.length + 1));
       const number = (key: string) => query.has(key) ? Number(query.get(key)) : undefined;
@@ -105,7 +110,10 @@ export function createV2Server(options: V2ServerOptions) {
             check(kind === null || nodeKinds.includes(kind), 'kind');
             return json({ nodes: store.listNodes({ kind: kind ?? undefined, q: query.get('q') ?? '', limit: number('limit') }) });
           }
-          case 'oplog': return json({ opLog: store.listOpLog({ limit: number('limit'), beforeOpSeq: number('before') }) });
+          case 'oplog': {
+            const ops = store.listOpLog({ limit: number('limit'), beforeOpSeq: number('before') });
+            return json({ opLog: ops.map(({ inverse, ...entry }) => entry) });
+          }
           case 'checkpoints': return json({ checkpoints: store.listCheckpoints() });
         }
         const detail = /^nodes\/([^/]+)$/.exec(route);
@@ -135,9 +143,12 @@ export function createV2Server(options: V2ServerOptions) {
     }
   });
 
-  async function close() {
-    await new Promise<void>(done => server.close(() => done()));
-    if (!options.store) store.close();
+  let closing: Promise<void> | undefined;
+  function close() {
+    return closing ??= Promise.all([
+      runner.close(),
+      new Promise<void>(done => server.close(() => done())),
+    ]).then(() => { if (!options.store) store.close(); });
   }
   return { server, store, runner, close };
 }

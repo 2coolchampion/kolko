@@ -1,4 +1,6 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import ts from 'typescript';
+import { createRequire } from 'node:module';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { bootstrapV2Workspace, compileProject, createLocalRunner, dispatchAction, openV2Store,
@@ -119,7 +121,7 @@ test('first boot builds from SQLite and subsequent starts keep edits and the act
     expect(readFileSync(join(options.exportDir, '.kolko-sourcemap.json'), 'utf8')).toContain(ids.appBlock);
     seq = dispatchAction(first.store, { type: 'UpdatePayload', nodeId: ids.workspaceBannerBlock,
       payload: { template: 'export const WORKSPACE_BANNER: string = false;' } }).op_seq;
-  } finally { await first.close(); }
+  } finally { await Promise.all([first.close(), first.close()]); }
   const restart = await bootstrapV2Workspace(options);
   try {
     expect(restart.store.getCurrentOpSeq()).toBe(seq);
@@ -127,3 +129,80 @@ test('first boot builds from SQLite and subsequent starts keep edits and the act
   } finally { await restart.close(); }
   await expect(bootstrapV2Workspace({ dataDir, seed: false })).rejects.toThrow(/bootstrap.*TS2322/i);
 }, 30000);
+
+// Exercise the generated React modules with the same dependencies as the local build.
+function studio() {
+  const { dir, store } = graph();
+  seedSelfHostingProject(store);
+  const exportDir = join(dir, 'export');
+  const runner = createLocalRunner(store, { exportDir });
+  const { files } = runner.exportProject(projectId);
+  const output = join(exportDir, 'render');
+  mkdirSync(join(output, 'components'), { recursive: true });
+  writeFileSync(join(output, 'package.json'), '{"type":"commonjs"}');
+  for (const [fileName, source] of Object.entries(files)) {
+    if (!/^src\/.*\.tsx?$/.test(fileName)) continue;
+    const { outputText } = ts.transpileModule(source, { fileName, compilerOptions: {
+      target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
+    } });
+    writeFileSync(join(output, fileName.slice(4).replace(/\.tsx?$/, '.js')), outputText);
+  }
+  const load = createRequire(join(output, 'main.js'));
+  const { createElement } = load('react');
+  const { renderToStaticMarkup } = load('react-dom/server');
+  function render(name: string, extra = {}): string {
+    const state = { ...store.getStateSnapshot(), runner: runner.getStatus() };
+    const nodes = new Map(state.nodes.map(node => [node.id, node]));
+    const component = load('./components/' + name)[name];
+    return renderToStaticMarkup(createElement(component, { state, nodes, projectId, pending: '', ...extra }));
+  }
+  return { store, render, computeNavProjection: load('./components/GraphNavigator').computeNavProjection };
+}
+
+test('fresh studio navigation has zero orphans and excludes links and events from indexes', () => {
+  const { store, computeNavProjection, render } = studio();
+  const link = store.listLinks()[0]!;
+  dispatchAction(store, { type: 'CreateNode', kind: 'event', title: 'Build', payload: {
+    isIndex: true, eventType: 'build', status: 'valid', summary: 'passed', opSeq: store.getCurrentOpSeq(),
+  } });
+  dispatchAction(store, { type: 'UpdatePayload', nodeId: link.id, payload: { isIndex: true } });
+  const { roots, orphans } = computeNavProjection(store.listNodes());
+  expect(orphans).toEqual([]);
+  expect(roots).toHaveLength(3);
+  expect(render('GraphNavigator')).toContain('aria-label="Orphans (0)"');
+  const inspector = render('NodeInspector', { selected: store.getNode(link.id) });
+  expect(inspector).not.toContain('RenameSymbol');
+  expect(inspector).not.toContain('type="checkbox"');
+  expect(inspector).toContain('<optgroup label="Links &amp; Events">');
+});
+
+test('editor groups repeated pills and keeps an unsaved draft while actions are pending', () => {
+  const { store, render } = studio();
+  const selected = store.getNode(ids.appBlock);
+  const pill = '{{ref:' + ids.workspaceBannerBlock + '}}';
+  const editor = render('CodeBlockEditor', { selected, draft: pill + pill, pending: 'verify' });
+  expect(editor.match(/class="pill"/g)).toHaveLength(1);
+  expect(editor).toContain('Unsaved');
+  expect(editor).toMatch(/<button[^>]*disabled[^>]*>Save Template/);
+});
+
+test('runner distinguishes graph edits from events and renders unmapped build errors as text', () => {
+  const { store, render } = studio();
+  const opSeq = store.getCurrentOpSeq();
+  dispatchAction(store, { type: 'RecordEvent', eventType: 'verification', status: 'valid',
+    opSeq, targetId: projectId, summary: 'passed' });
+  dispatchAction(store, { type: 'RecordEvent', eventType: 'build', status: 'invalid',
+    opSeq, targetId: projectId, summary: 'failed', diagnostics: [
+      { filePath: '', line: 0, column: 0, code: 'vite', message: 'build failed', nodeId: null, symbolName: null },
+    ] });
+  const result = render('RunnerControlBar');
+  expect(result).toContain('tsc · Valid');
+  expect(result).toContain('Build · Invalid');
+  expect(result).toContain('<div class="invalid">vite');
+  const edit = dispatchAction(store, { type: 'CreateNode', title: 'edit' });
+  expect(render('RunnerControlBar')).toContain('tsc · Stale');
+  dispatchAction(store, { type: 'UndoOp', op_seq: edit.op_seq });
+  const history = render('SemanticHistoryBar');
+  expect(history).toContain('Showing latest 100');
+  expect(history).toContain('<small>op_seq ' + edit.op_seq + '</small>');
+});
