@@ -1,6 +1,7 @@
 import { layoutCanvas } from '@kolko/core/layout';
 import type { GraphEntityDetail } from '@kolko/core';
 import { orderedEntityIds, discovery } from '../src/entities';
+import { browseRows } from '../src/commands/browse';
 import { canOpenAlongside } from '../src/canvas/Alongside';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -34,6 +35,30 @@ test('discovery orders recent opens with edit fallback and isolates roots', () =
   const { recent, roots } = discovery([root, entity('z', 5), old, entity('a', 5)]);
   expect(recent.map(item => item.id)).toEqual(['old', 'a', 'z', 'root']);
   expect(roots).toEqual([root]);
+});
+
+test('discovery separates explicit roots from parentless non-roots in edit order', () => {
+  const root = { ...entity('root'), is_root: true, parent_count: 0 };
+  const nestedRoot = { ...entity('nested', 2), is_root: true, parent_count: 1 };
+  const child = { ...entity('child'), parent_count: 2 };
+  const orphan = { ...entity('orphan', 4), parent_count: 0 };
+  const legacy = { ...entity('legacy'), last_opened_at: 5 };
+  const { roots, orphans } = discovery([legacy, root, child, nestedRoot, orphan]);
+  expect(roots).toEqual([nestedRoot, root]);
+  expect(orphans).toEqual([orphan, legacy]);
+});
+
+test('the palette appends one virtual Orphans row only when needed and browses all orphans', () => {
+  const root = { ...entity('root'), is_root: true };
+  const child = { ...entity('child'), parent_count: 1 };
+  const linked = discovery([root, child]);
+  expect(browseRows(linked)).toEqual([...linked.recent, root]);
+  const loose = Array.from({ length: 10 }, (_, i) => entity(String(i), i));
+  const groups = discovery([root, child, ...loose]);
+  const rows = browseRows(groups);
+  expect(rows).toEqual([...groups.recent, root, { title: 'Orphans' }]);
+  expect(browseRows(groups, rows?.at(-1))).toEqual(loose.toReversed());
+  expect(browseRows(groups, root)).toBeUndefined();
 });
 
 test('both link directions precede newer unrelated tiles in the layout, with stable ties', () => {

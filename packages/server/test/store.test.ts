@@ -34,6 +34,24 @@ test('opening changes recent order independently of edits and root membership', 
   expect(() => store.updateEntity(a.id, {})).toThrowError(expect.objectContaining({ status: 404 }));
 });
 
+test('parent_count tracks only incoming containment edges as parents change', () => {
+  for (const id of ['a', 'b', 'child']) store.createEntity({ id, title: id });
+  const count = () => store.getEntity('child')?.parent_count;
+  expect(count()).toBe(0);
+  store.createEdge({ source_id: 'a', target_id: 'child', relation: 'related' });
+  expect(count()).toBe(0);
+  const first = store.createEdge({ source_id: 'a', target_id: 'child' });
+  expect(count()).toBe(1);
+  const second = store.createEdge({ source_id: 'b', target_id: 'child' });
+  expect(store.listEntities({ q: 'child' })).toMatchObject([{ parent_count: 2 }]);
+  expect(store.getChildren('b')[0]?.entity.parent_count).toBe(2);
+  expect(store.getEntity('b')?.parent_count).toBe(0);
+  store.deleteEdge(first.id);
+  expect(count()).toBe(1);
+  store.deleteEdge(second.id);
+  expect(count()).toBe(0);
+});
+
 test('multiple parents, directed relations, cycle checks and cascading deletes', () => {
   for (const id of ['a', 'b', 'c']) store.createEntity({ id, title: id, updated_at: 1 });
   const link = (source_id: string, target_id: string, relation?: string) =>

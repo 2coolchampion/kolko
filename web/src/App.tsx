@@ -61,7 +61,15 @@ export default function App() {
     () => dispatch({ type: 'close', id: activeId! }),
     () => peeks.move('escape'), () => peeks.move({ depth: 0 })));
 
-  const { recent, roots } = useMemo(() => discovery(items), [items]);
+  function entityRow(item: GraphEntity) {
+    return <div key={item.id} className="entity-row">
+      <button onClick={() => open(item.id)}
+        onContextMenu={e => { e.preventDefault(); peeks.open(item.id, e.currentTarget); }}>{item.title}</button>
+      <button onClick={e => peeks.open(item.id, e.currentTarget)}>Peek</button>
+    </div>;
+  }
+
+  const { recent, roots, orphans } = useMemo(() => discovery(items), [items]);
   const active = activeId ? details.get(activeId) : undefined;
   return <main className="canvas-shell" onKeyDown={event => {
     const field = event.target;
@@ -80,16 +88,18 @@ export default function App() {
     {!activeId ? <div className="canvas-stage">
       <div className="discovery">
         <button className="primary" onClick={create}><Icon name="plus" />New Entity</button>
-        {[{ title: 'Recently Worked On', rows: recent }, { title: 'Root Nodes', rows: roots }].map(group =>
-          <section key={group.title} aria-label={group.title}>
-            <h2>{group.title}</h2>
-            {!group.rows.length && <small>{group.rows === roots ? 'Mark an entity as a root to pin it here.' : 'No recent work yet.'}</small>}
-            {group.rows.map(item => <div key={item.id} className="entity-row">
-              <button onClick={() => open(item.id)}
-                onContextMenu={e => { e.preventDefault(); peeks.open(item.id, e.currentTarget); }}>{item.title}</button>
-              <button onClick={e => peeks.open(item.id, e.currentTarget)}>Peek</button>
-            </div>)}
-          </section>)}
+        <section aria-label="Recently Worked On">
+          <h2>Recently Worked On</h2>
+          {recent.length ? recent.map(entityRow) : <small>No recent work yet.</small>}
+        </section>
+        <section aria-label="Root Nodes">
+          <h2>Root Nodes</h2>
+          {roots.length ? roots.map(entityRow) : <small>Mark an entity as a root index to show it here.</small>}
+          {orphans.length > 0 && <details>
+            <summary>Orphans <small>{orphans.length}</small></summary>
+            {orphans.map(entityRow)}
+          </details>}
+        </section>
       </div>
     </div> : <CanvasWorkspace items={items} details={details} state={state} dispatch={dispatch}
       peek={peeks.open} selected={palette ? selected : undefined}>

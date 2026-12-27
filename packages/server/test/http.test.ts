@@ -54,13 +54,15 @@ test('round-trips edits and relationships through the API', async () => {
   const root = await api(path, 'PATCH', { opened: true, is_root: true });
   expect(await api('/entities?recent=1&roots=1&q=gra&limit=1')).toEqual({ entities: [root] });
   const edge = await api('/edges', 'POST', { source_id: a.id, target_id: b.id }, 201);
-  expect(await api(path + '/children')).toMatchObject({ edges: [{ entity: b, edge_id: edge.id }] });
+  const child = { ...b, parent_count: 1 };
+  expect(await api(path + '/children')).toMatchObject({ edges: [{ entity: child, edge_id: edge.id }] });
   expect(await api('/entities/' + b.id + '/backlinks')).toMatchObject({ edges: [{ entity: root }] });
   const edit = { plain_text: 'hello!', expected_revision: 0 };
   expect(await api(path + '/text', 'PUT', edit)).toMatchObject({ plain_text: 'hello!', revision: 1 });
   await api(path + '/text', 'PUT', edit, 409);
-  expect(await api(path)).toMatchObject({ revision: 1, children: [{ entity: b }] });
+  expect(await api(path)).toMatchObject({ revision: 1, children: [{ entity: child }] });
   expect(await api('/edges/' + edge.id, 'DELETE')).toEqual({ deleted: true, id: edge.id });
+  expect(await api('/entities/' + b.id)).toMatchObject({ ...b, parent_count: 0 });
   expect(await api(path, 'DELETE')).toEqual({ deleted: true, id: a.id });
   await api(path, 'GET', undefined, 404);
   await api(path, 'PATCH', {}, 404);

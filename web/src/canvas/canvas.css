@@ -166,6 +166,10 @@
 .discovery section { margin-top: 32px; }
 .discovery h2 { font-size: 16px; margin: 0 10px 10px; }
 .discovery small { margin-inline: 10px; }
+.discovery summary { padding: 10px; cursor: pointer; border-radius: var(--radius-md); }
+.discovery summary:hover { background: var(--bg-hover); }
+.discovery summary small { background: var(--bg-active); padding: 2px 7px; border-radius: var(--radius-pill); }
+.discovery details .entity-row { margin-inline-start: 20px; }
 .entity-row { display: flex; align-items: center; border-radius: var(--radius-md); }
 .entity-row:hover { background: var(--bg-hover); }
 .entity-row button:first-child { flex: 1; justify-content: start; text-align: left; overflow-wrap: anywhere; color: var(--text-primary); }

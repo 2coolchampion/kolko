@@ -17,7 +17,7 @@ export class StoreError extends Error {
 }
 
 export type KolkoStore = ReturnType<typeof openKolkoStore>;
-export type CreateEntity = Pick<GraphEntity, 'title'> & Partial<Omit<GraphEntity, 'title' | 'blob' | 'revision'>>;
+export type CreateEntity = Pick<GraphEntity, 'title'> & Partial<Omit<GraphEntity, 'title' | 'blob' | 'revision' | 'parent_count'>>;
 export type EntityPatch = Partial<Pick<GraphEntity, 'title' | 'is_root' | 'last_opened_at'>> & { opened?: boolean };
 type CreateEdge = Pick<GraphEdge, 'source_id' | 'target_id'> & Partial<Pick<GraphEdge, 'id' | 'relation' | 'created_at'>>;
 export interface ListOptions { recent?: boolean; roots?: boolean; q?: string; limit?: number }
@@ -76,13 +76,15 @@ function entity(row: Row): GraphEntity {
   return {
     id: String(row.id), title: String(row.title),
     is_root: Boolean(row.is_root), blob: row.blob_id ? blob(row) : null,
+    parent_count: Number(row.parent_count ?? 0),
     plain_text: String(row.plain_text), revision: Number(row.revision),
     created_at: Number(row.created_at), updated_at: Number(row.updated_at),
     last_opened_at: row.last_opened_at === null ? null : Number(row.last_opened_at),
   };
 }
 
-const columns = 'e.*, t.plain_text, t.revision';
+const columns = `e.*, t.plain_text, t.revision,
+  (SELECT COUNT(*) FROM edges p WHERE p.target_id = e.id AND p.relation = 'contains') AS parent_count`;
 const tables = 'entities e JOIN entity_text t ON e.id = t.entity_id';
 const edited = 'e.updated_at DESC, e.id ASC';
 

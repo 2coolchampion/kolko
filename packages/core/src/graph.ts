@@ -3,6 +3,7 @@ export interface GraphEntity {
   id: string;
   title: string;
   is_root: boolean;
+  parent_count?: number;
   blob: BlobMetadata | null;
   plain_text: string;
   revision: number;

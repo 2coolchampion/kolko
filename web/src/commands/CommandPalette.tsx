@@ -3,6 +3,7 @@ import { formatForDisplay, useHotkeyRegistrations } from '@tanstack/react-hotkey
 import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createEdge, getChildren, listEntities, patchEntity } from '../api';
 import { discovery } from '../entities';
+import { browseRows, type BrowseItem } from './browse';
 import { getTheme, setTheme, subscribeTheme, themes } from '../theme';
 import { Icon } from '../Icon';
 import { CardClose } from '../canvas/CardClose';
@@ -105,7 +106,7 @@ type Props = {
 
 export function CommandPalette({ mode, switchMode, items, active, split, select, choose, create, attach, refresh, close }: Props) {
   const [query, change] = useState('');
-  const [path, setPath] = useState<GraphEntity[]>([]);
+  const [path, setPath] = useState<BrowseItem[]>([]);
   const [results, setResults] = useState<GraphEntity[]>();
   const [index, highlight] = useState(0);
   const [error, setError] = useState('');
@@ -118,6 +119,10 @@ export function CommandPalette({ mode, switchMode, items, active, split, select,
   const second = mode === 'Open an Entity side by side';
   const term = query.trim();
   const parent = path.at(-1);
+  const groups = useMemo(() => discovery(items), [items]);
+  const local = search && !term ? browseRows(groups, parent) : undefined;
+  const remote = !actions && !help && !local && (!!term || !!parent);
+  const parentId = parent?.id;
   function reset(value = '') {
     change(value);
     highlight(0);
@@ -129,20 +134,20 @@ export function CommandPalette({ mode, switchMode, items, active, split, select,
     setPath([]);
     switchMode(next);
   }
-  function browse(trail: GraphEntity[]) {
+  function browse(trail: BrowseItem[]) {
     reset();
     setPath(trail);
   }
 
   useLayoutEffect(() => {
-    if (actions || help || (!term && !parent)) return;
+    if (!remote) return;
     let current = true;
     setResults(undefined);
-    const request = term ? listEntities({ q: term }) : getChildren(parent!.id).then(links => links.map(link => link.entity));
+    const request = term ? listEntities({ q: term }) : getChildren(parentId!).then(links => links.map(link => link.entity));
     request.then(rows => { if (current) setResults(rows); })
       .catch(error => { if (current) setError(error.message); });
     return () => { current = false; };
-  }, [term, parent, actions, help]);
+  }, [term, parentId, remote]);
 
   function finish(operation: Promise<unknown>) {
     operation.then(() => { refresh(); close(); }).catch(error => setError(error.message));
@@ -162,14 +167,13 @@ export function CommandPalette({ mode, switchMode, items, active, split, select,
     { label: 'Keyboard Shortcuts', run: () => go('Keyboard Shortcuts') },
   ].filter(command => command.label.toLowerCase().includes(term.toLowerCase()));
 
-  const { recent, roots } = useMemo(() => discovery(items), [items]);
   const top = search && !term && !parent;
-  const fetching = !actions && !help && (term || parent) && !results;
-  const rows = actions || help ? [] : term || parent ? results ?? [] : top ? [...recent, ...roots] : items;
-  const entities = second || mode === 'Link child' ? rows.filter(item => item.id !== active?.id) : rows;
-  const count = actions ? commands.length : entities.length;
+  const fetching = remote && !results;
+  const rows = actions || help ? [] : local ?? (remote ? results ?? [] : items);
+  const options = second || mode === 'Link child' ? rows.filter(item => item.id !== active?.id) : rows;
+  const count = actions ? commands.length : options.length;
   const current = Math.min(index, Math.max(count - 1, 0));
-  const selected = entities[current];
+  const selected = options[current];
   const rowId = (i: number) => 'command-option-' + i;
   useLayoutEffect(() => {
     (help ? back : input).current?.focus({ preventScroll: true });
@@ -181,8 +185,9 @@ export function CommandPalette({ mode, switchMode, items, active, split, select,
 
   function run(i: number, how: 'promote' | 'peek' | 'alongside' = 'promote') {
     if (actions) return commands[i]?.run();
-    const item = entities[i];
+    const item = options[i];
     if (!item) return;
+    if (item.id === undefined) return browse([...path, item]);
     if (mode === 'Link child' && active) return finish(createEdge(active.id, item.id));
     close();
     choose(item.id, second ? 'alongside' : how);
@@ -224,32 +229,33 @@ export function CommandPalette({ mode, switchMode, items, active, split, select,
         <div role="listbox" id="command-options" aria-label={mode}>
           {top && <h3>Recent</h3>}
           {Array.from({ length: count }, (_, i) => {
-            const item = entities[i];
+            const item = options[i];
             const action = commands[i];
-            const label = actions ? action.label : item.title;
+            const group = search && item.id === undefined;
+            const label = actions ? action.label : group ? `Orphans (${groups.orphans.length})` : item.title;
             const checked = actions && 'checked' in action ? action.checked : undefined;
             return <div key={i}>
-              {top && i === recent.length && <h3>Root Nodes</h3>}
+              {top && i === groups.recent.length && <h3>Root Nodes</h3>}
               <div role="option" id={rowId(i)} aria-selected={current === i} aria-label={label}
                 aria-checked={checked}
                 onPointerMove={event => { if (event.pointerType === 'mouse') highlight(i); }}
                 onClick={() => run(i)}
-                onContextMenu={e => { if (search) { e.preventDefault(); run(i, 'peek'); } }}>
+                onContextMenu={e => { if (search && !group) { e.preventDefault(); run(i, 'peek'); } }}>
                 <div className="option-text"><span>{label}</span></div>
                 {checked && <Icon name="check" size={16} />}
-                {search && <>
+                {search && !group && <>
                   <button onClick={e => { e.stopPropagation(); run(i, 'peek'); }}>Peek</button>
                   {split && item.id !== active?.id && <AlongsideButton open={() => run(i, 'alongside')} />}
-                  <button aria-label={'Browse children of ' + label} onClick={e => {
-                    e.stopPropagation();
-                    browse(term ? [item] : [...path, item]);
-                  }}><Icon name="forward" size={16} /></button>
                 </>}
+                {search && <button aria-label={group ? 'Browse Orphans' : 'Browse children of ' + label} onClick={e => {
+                  e.stopPropagation();
+                  browse(term ? [item] : [...path, item]);
+                }}><Icon name="forward" size={16} /></button>}
               </div>
             </div>;
           })}
         </div>
-        {top && !roots.length && <h3>Root Nodes</h3>}
+        {top && count === groups.recent.length && <h3>Root Nodes</h3>}
         {!count && !fetching && !error && <div className="palette-empty" role="status">
           {parent && !term ? 'No children' : 'No matches'}
         </div>}

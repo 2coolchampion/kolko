@@ -7,7 +7,9 @@ function edited(a: GraphEntity, b: GraphEntity) {
 export function discovery(items: GraphEntity[]) {
   const recent = items.toSorted((a, b) =>
     (b.last_opened_at ?? b.updated_at) - (a.last_opened_at ?? a.updated_at) || edited(a, b));
-  return { recent: recent.slice(0, 8), roots: items.filter(item => item.is_root).sort(edited) };
+  const roots = items.filter(item => item.is_root).sort(edited);
+  const orphans = items.filter(item => !item.is_root && (item.parent_count ?? 0) === 0).sort(edited);
+  return { recent: recent.slice(0, 8), roots, orphans };
 }
 
 export function orderedEntityIds(items: GraphEntity[], active?: GraphEntityDetail) {
