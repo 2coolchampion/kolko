@@ -1,0 +1,19 @@
+{
+  "name": "@kolko/v2",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "vitest run",
+    "start": "node src/server/cli.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}
