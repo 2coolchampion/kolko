@@ -58,7 +58,7 @@ main section, main > div > details {
 .row { display: flex; align-items: center; gap: 8px; }
 .wrap { flex-wrap: wrap; }
 .end { margin-left: auto; }
-.stack, form:not(.row), .actions { display: flex; flex-direction: column; gap: 12px; }
+.stack, form:not(.row) { display: flex; flex-direction: column; gap: 12px; }
 aside section + section, nav section + section { border-top: 1px solid var(--line); padding-top: 18px; }
 aside.stack, nav.stack { gap: 18px; }
 input, textarea, select, button, summary {
@@ -100,7 +100,7 @@ textarea { resize: vertical; width: 100%; }
 .source { display: block; font-size: 13px; line-height: 1.65; tab-size: 2; padding: 14px; }
 .editor > .row { padding: 8px 14px; border-bottom: 1px solid #304155; }
 .editor small { color: #a3d8cf; }
-pre { overflow: auto; }
+textarea.source, pre { overflow-wrap: normal; overflow-x: auto; white-space: pre; }
 .card, .link, .checkpoint { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
 .card > code { display: block; margin-top: 6px; }
 aside .row > span.end { color: var(--accent); font-size: 12px; }
@@ -109,7 +109,9 @@ aside .row > span.end { color: var(--accent); font-size: 12px; }
 .actions button:nth-child(n+3) { grid-column: span 2; }
 .primary, .primary:hover:not(:disabled) { background: #007762; color: white; border-color: transparent; }
 .primary:hover:not(:disabled) { background: #005b4d; }
-.danger { color: var(--warn); align-self: flex-start; }
+.danger { color: var(--warn); }
+.stack > .danger { align-self: flex-start; }
+.stale { color: var(--muted); background: var(--bg); }
 .invalid, [role=alert] { background: var(--error); color: var(--warn); max-height: 160px; overflow: auto; }
 .entry { padding: 11px 0; border-bottom: 1px solid var(--line); }
 .entry > div, .checkpoint > div { display: grid; font-size: 13px; }

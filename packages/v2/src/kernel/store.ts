@@ -149,7 +149,7 @@ export function openV2Store(dataDir: string) {
     if (!current) return null;
     const outgoingLinks = listLinks({ sourceId: id });
     const incomingLinks = listLinks({ targetId: id });
-    const targets = new Set([id, ...outgoingLinks.map(l => l.id), ...incomingLinks.map(l => l.id)]);
+    const targets = new Set([...outgoingLinks.map(l => l.id), ...incomingLinks.map(l => l.id)]);
     const metaLinks = listLinks().filter(l => targets.has(l.target_id));
     const text = String(current.payload.template ?? current.payload.text ?? '');
     const refs = new Set(Array.from(text.matchAll(referencePattern), m => m[1]!));
@@ -162,11 +162,13 @@ export function openV2Store(dataDir: string) {
 
   function persist({ node: n, link: l }: Item) {
     db.prepare(`INSERT INTO nodes VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
-      title=excluded.title,payload=excluded.payload,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at`)
+      kind=excluded.kind,title=excluded.title,payload=excluded.payload,
+      created_at=excluded.created_at,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at`)
       .run(n.id, n.kind, n.title, JSON.stringify(n.payload), n.created_at, n.updated_at, n.deleted_at);
     if (l) db.prepare(`INSERT INTO links VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
       predicate=excluded.predicate,source_id=excluded.source_id,target_id=excluded.target_id,
-      order_index=excluded.order_index,slots=excluded.slots,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at`)
+      order_index=excluded.order_index,slots=excluded.slots,
+      created_at=excluded.created_at,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at`)
       .run(l.id, l.predicate, l.source_id, l.target_id, l.order_index, JSON.stringify(l.slots), l.created_at, l.updated_at, l.deleted_at);
     const searchable = [JSON.stringify(n.payload)];
     if (l) searchable.push(l.predicate, JSON.stringify(l.slots));
@@ -201,7 +203,7 @@ export function openV2Store(dataDir: string) {
       for (const { id, after } of changes.values()) {
         db.prepare('DELETE FROM nodes_fts WHERE node_id=?').run(id);
         if (after) persist(after);
-        else db.prepare('DELETE FROM links WHERE id=?').run(id);
+        if (!after?.link) db.prepare('DELETE FROM links WHERE id=?').run(id);
       }
       for (const { id, after } of changes.values()) {
         if (!after) {
@@ -227,7 +229,10 @@ export function openV2Store(dataDir: string) {
   return { close: () => db.close(), write, getNode, listNodes, listLinks, getNodeDetail,
     getCurrentOpSeq, listCheckpoints, listOpLog, getLatestDiagnostics,
     getStateSnapshot() {
-      return { opSeq: getCurrentOpSeq(), nodes: listNodes(), links: listLinks(), checkpoints: listCheckpoints(),
+      // Verification freshness must survive truncation of the public operation log.
+      const lastEditSeq = Number(db.prepare(`SELECT coalesce(max(op_seq),0) AS seq FROM op_log
+        WHERE op_type NOT IN ('RecordEvent', 'CreateCheckpoint')`).get()!.seq);
+      return { opSeq: getCurrentOpSeq(), lastEditSeq, nodes: listNodes(), links: listLinks(), checkpoints: listCheckpoints(),
         opLog: listOpLog().map(({ inverse, ...entry }) => entry), diagnostics: getLatestDiagnostics() };
     },
   };

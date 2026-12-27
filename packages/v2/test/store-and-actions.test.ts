@@ -52,7 +52,7 @@ test('meta-links survive narrowing, slot edits and reparenting in place', () => 
   dispatchAction(store, { type: 'NarrowLink', linkId: id, predicate: 'contains' });
   dispatchAction(store, { type: 'UpdateLinkSlots', linkId: id, slots: { env: 'local' } });
   dispatchAction(store, { type: 'MoveNode', nodeId: b, fromParentId: a, toParentId: c, orderIndex: 9 });
-  expect(store.getNodeDetail(b)).toMatchObject({ metaLinks: expect.arrayContaining([meta]),
+  expect(store.getNodeDetail(b)).toMatchObject({ metaLinks: [meta],
     incomingLinks: [{ id, source_id: c, order_index: 9, slots: { role: 'owner', env: 'local' } }] });
 });
 
@@ -204,4 +204,46 @@ test('invalid JSON values never produce lossy operations', () => {
     expect(() => dispatchAction(store, { type: 'UpdatePayload', nodeId, payload: { nested: [value] } })).toThrow('Invalid');
   }
   expect(store.getCurrentOpSeq()).toBe(1);
+});
+
+test('checkpoint replay switches a reused UUID between a thing and its exact reified link', () => {
+  const { store, thing } = graph();
+  const sourceId = thing('Source'), targetId = thing('Target');
+  const original = dispatchAction(store, { type: 'CreateLink', sourceId, targetId });
+  const { id } = original.result;
+  const linkNode = store.getNode(id);
+  dispatchAction(store, { type: 'CreateCheckpoint', name: 'link' });
+  dispatchAction(store, { type: 'UndoOp', op_seq: original.op_seq });
+  dispatchAction(store, { type: 'CreateNode', id, title: 'Reused' });
+  const replacement = store.getNode(id);
+  dispatchAction(store, { type: 'CreateCheckpoint', name: 'thing' });
+  dispatchAction(store, { type: 'RestoreCheckpoint', name: 'link' });
+  expect(store.getNode(id)).toEqual(linkNode);
+  expect(store.listLinks()).toEqual([original.result]);
+  dispatchAction(store, { type: 'RestoreCheckpoint', name: 'thing' });
+  expect(store.getNode(id)).toEqual(replacement);
+  expect(store.listLinks({ includeDeleted: true })).toEqual([]);
+});
+
+test('rename keeps the module path in sync and requires NarrowLink for predicates', () => {
+  const { store, thing, module } = graph();
+  const nodeId = module(thing('project'), 'main.ts');
+  const link = store.listLinks()[0]!;
+  expect(() => dispatchAction(store, { type: 'RenameSymbol', nodeId: link.id, newName: 'other' })).toThrow('Invalid nodeId');
+  dispatchAction(store, { type: 'RenameSymbol', nodeId, newName: 'src/index.ts' });
+  expect(store.getNode(nodeId)).toMatchObject({ title: 'src/index.ts', payload: { filePath: 'src/index.ts' } });
+});
+
+test('undo cannot strand references in tombstones or link slots', () => {
+  const { store, thing } = graph();
+  const a = thing('a'), b = thing('b');
+  const { result, op_seq } = dispatchAction(store, { type: 'CreateNode', title: 'target' });
+  const text = '{{ref:' + result.id + '}}';
+  const undo = () => dispatchAction(store, { type: 'UndoOp', op_seq });
+  const slot = dispatchAction(store, { type: 'CreateLink', sourceId: a, targetId: b, slots: { text } });
+  expect(undo).toThrow('still referenced');
+  dispatchAction(store, { type: 'UndoOp', op_seq: slot.op_seq });
+  dispatchAction(store, { type: 'UpdatePayload', nodeId: a, payload: { text } });
+  dispatchAction(store, { type: 'DeleteNode', nodeId: a });
+  expect(undo).toThrow('still referenced');
 });

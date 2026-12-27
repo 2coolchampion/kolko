@@ -22,7 +22,20 @@ const parents: Partial<Record<Term, Term>> = {
   CodeBlock: 'Information', CodeModule: 'Information', UIComponent: 'System',
 };
 
-export function seedCoreOntology(store: V2Store) {
+export function seedCoreOntology(store: V2Store, infrastructure: string[] = []) {
+  // Restore in reverse deletion order so cascaded links always have live endpoints.
+  const deleted = new Set([CoreOntology, ...infrastructure].filter(id => store.getNode(id)?.deleted_at != null));
+  let beforeOpSeq: number | undefined;
+  while (deleted.size) {
+    const page = store.listOpLog({ beforeOpSeq });
+    if (!page.length) break;
+    for (const op of page) {
+      if (op.op_type === 'DeleteNode' && op.target_id && deleted.delete(op.target_id)) {
+        dispatchAction(store, { type: 'RestoreNode', nodeId: op.target_id });
+      }
+    }
+    beforeOpSeq = page.at(-1)!.op_seq;
+  }
   if (!store.getNode(CoreOntology)) {
     dispatchAction(store, { type: 'CreateNode', id: CoreOntology, title: 'Core Ontology', payload: { isIndex: true } });
   }

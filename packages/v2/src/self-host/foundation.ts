@@ -64,6 +64,7 @@ export const foundation: SeedModule[] = [
 };`),
     block(ids.stateType, 'V2State', 'type', `export type V2State = {
   opSeq: number;
+  lastEditSeq: number;
   nodes: ${ref(ids.nodeType)}[];
   links: ${ref(ids.linkType)}[];
   opLog: ${ref(ids.opType)}[];
@@ -96,7 +97,8 @@ export const foundation: SeedModule[] = [
   state: ${ref(ids.stateType)};
   nodes: Map<string, ${ref(ids.nodeType)}>;
   selected?: ${ref(ids.nodeType)};
-  select: (id: string) => void;
+  pending: string;
+  select: (id: string) => boolean;
   send: (action: ${ref(ids.actionType)}) => Promise<boolean>;
 };`),
     block(ids.childrenBlock, 'childrenOf', 'function', `export function childrenOf(state: ${ref(ids.stateType)}, id: string) {

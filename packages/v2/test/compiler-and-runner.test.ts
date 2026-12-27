@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
-import { compileProject, createLocalRunner, dispatchAction, mapDiagnosticToNode, openV2Store, writeExportToDisk } from '../src/index.ts';
+import { ONTOLOGY_IDS, compileProject, createLocalRunner, dispatchAction, mapDiagnosticToNode,
+  openV2Store, writeExportToDisk } from '../src/index.ts';
 import { graph } from './fixture.ts';
 
 function project() {
@@ -131,8 +132,108 @@ test('multiple parents, mixed predicates, raw content and self-references preser
   module(id, 'style.css', 'p {}');
   const result = compileProject(store, id);
   expect(result.files['style.css']).toBe('p {}');
-  expect(result.files['src/test.ts']).toBe('export const say =\r\n  "Folder";\n\nconst value = 2;\n');
+  expect(result.files['src/test.ts']).toBe('export const say =\n  "Folder";\n\nconst value = 2;\n');
   expect(result.sourceMap['src/test.ts']).toMatchObject([
     { nodeId: first, startLine: 1, endLine: 2 }, { nodeId: second, startLine: 4, endLine: 4 },
   ]);
 });
+
+test('verification repairs deleted infrastructure and a stale dependency symlink', async () => {
+  const { dir, store, id } = project();
+  const exportDir = join(dir, 'out');
+  const runner = createLocalRunner(store, { exportDir });
+  mkdirSync(exportDir);
+  symlinkSync(dir, join(exportDir, 'node_modules'));
+  const tools = store.listNodes().filter(n => ['TypeScript', 'Local Runner', 'Vite build'].includes(n.title));
+  expect(tools).toHaveLength(3);
+  for (const node of tools) dispatchAction(store, { type: 'DeleteNode', nodeId: node.id });
+  dispatchAction(store, { type: 'DeleteNode', nodeId: ONTOLOGY_IDS.CoreOntology });
+  const result = await runner.verifyProject(id);
+  expect(result.ok).toBe(true);
+  for (const node of tools) expect(store.getNode(node.id)).toMatchObject({ deleted_at: null, contains_parent_count: 1 });
+  expect(realpathSync(join(exportDir, 'node_modules'))).not.toBe(realpathSync(dir));
+}, 20000);
+
+test('busy and closing runners never re-register tools or record a cancelled build', async () => {
+  const { dir, store, id } = project();
+  const runner = createLocalRunner(store, { exportDir: join(dir, 'out') });
+  const build = runner.buildAndReload(id);
+  dispatchAction(store, { type: 'DeleteNode', nodeId: runner.getStatus().runnerId });
+  const seq = store.getCurrentOpSeq();
+  await expect(runner.verifyProject(id)).rejects.toThrow('Runner busy');
+  await expect(runner.buildAndReload(id)).rejects.toThrow('Runner busy');
+  const cancelled = expect(build).rejects.toThrow('Runner closed');
+  await runner.close();
+  await cancelled;
+  expect(runner.getStatus()).toMatchObject({ online: false, busy: false });
+  expect(store.getCurrentOpSeq()).toBe(seq);
+});
+
+test('tsc resolves repeated UUIDs with duplicate imported and local symbol names', async () => {
+  const { dir, store, id, src, main, module, block, caller, format } = project();
+  const other = block(module(src, 'src/other.ts'), 'format', 'export const format = (n: number) => n;');
+  block(main, 'format', 'export function format() { return true; }', 'function');
+  const template = `export const title = [{{ref:${format}}}("a"), {{ref:${other}}}(1), {{ref:${format}}}("b"), format()];`;
+  dispatchAction(store, { type: 'UpdatePayload', nodeId: caller, payload: { template } });
+  const result = await createLocalRunner(store, { exportDir: join(dir, 'out') }).verifyProject(id);
+  expect(result.diagnostics).toEqual([]);
+  expect(result.exportResult.files['src/main.ts']).toContain('format_2("a"), format_3(1), format_2("b"), format()');
+}, 20000);
+
+test('export warns about unowned and private references and normalizes line endings before mapping', () => {
+  const { store, id, main, caller, format, block, thing } = project();
+  const outside = block(thing('Not in project'), 'outside', 'const outside = 0;');
+  dispatchAction(store, { type: 'UpdatePayload', nodeId: format, payload: { exported: false } });
+  dispatchAction(store, { type: 'UpdatePayload', nodeId: main, payload: { header: '// header\r' } });
+  dispatchAction(store, { type: 'UpdatePayload', nodeId: caller,
+    payload: { template: `const title =\r\n {{ref:${format}}}({{ref:${outside}}});\r` } });
+  const { files, sourceMap, warnings } = compileProject(store, id);
+  expect(warnings.join()).toContain(outside);
+  expect(warnings.join()).toContain(format);
+  expect(files['src/main.ts']).not.toContain('\r');
+  expect(sourceMap['src/main.ts']).toMatchObject([{ startLine: 5, endLine: 6 }]);
+});
+
+test('export switches a managed path between a file and directory without removing unrelated files', () => {
+  const { dir, store, id, module } = project();
+  const out = join(dir, 'out');
+  const nodeId = module(id, 'entry.ts', 'export {};');
+  const write = () => writeExportToDisk(compileProject(store, id), out);
+  const rename = (newName: string) => dispatchAction(store, { type: 'RenameSymbol', nodeId, newName });
+  write();
+  rename('entry.ts/deep/index.ts');
+  write();
+  expect(readFileSync(join(out, 'entry.ts/deep/index.ts'), 'utf8')).toBe('export {};');
+  rename('entry.ts');
+  write();
+  expect(readFileSync(join(out, 'entry.ts'), 'utf8')).toBe('export {};');
+  rename('entry.ts/index.ts');
+  write();
+  writeFileSync(join(out, 'entry.ts/keep'), 'mine');
+  rename('entry.ts');
+  expect(write).toThrow('Invalid export destination');
+  expect(readFileSync(join(out, 'entry.ts/keep'), 'utf8')).toBe('mine');
+});
+
+test('export rejects case variants of the reserved parent and malformed sidecars as input errors', () => {
+  const { dir, store, id } = project();
+  const out = join(dir, 'out');
+  const result = compileProject(store, id);
+  const invalid = expect.objectContaining({ status: 400, code: 'invalid_input' });
+  expect(() => writeExportToDisk({ ...result, files: { '.KOLKO-SOURCEMAP.JSON/main.ts': '' } }, out)).toThrow(invalid);
+  for (const json of ['{', 'null', '[]', '{"file":"wrong"}', '{"file":[null]}', '{"../escape":[]}']) {
+    writeFileSync(join(out, '.kolko-sourcemap.json'), json);
+    expect(() => writeExportToDisk(result, out)).toThrow(invalid);
+  }
+});
+
+test('verification retains diagnostics without linking to a block deleted while tsc runs', async () => {
+  const { dir, store, id, caller } = project();
+  const runner = createLocalRunner(store, { exportDir: join(dir, 'out') });
+  dispatchAction(store, { type: 'UpdatePayload', nodeId: caller, payload: { template: 'const x: number = false;' } });
+  const checking = runner.verifyProject(id);
+  dispatchAction(store, { type: 'DeleteNode', nodeId: caller });
+  const result = await checking;
+  expect(result.diagnostics).toMatchObject([{ nodeId: caller, code: 'TS2322' }]);
+  expect(store.listLinks({ sourceId: result.eventId, predicate: 'targets' })).toMatchObject([{ target_id: id }]);
+}, 20000);

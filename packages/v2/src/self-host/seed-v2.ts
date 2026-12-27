@@ -25,7 +25,7 @@ export function seedSelfHostingProject(store: V2Store) {
     title: 'Self-Hosting Data-Structures-First Workspace', instanceOfId: ONTOLOGY_IDS.Goal });
   realizes(projectId, ids.workspaceGoal);
   const features = [
-    [ids.navigationFeature, 'Computed Roots & Virtual Orphans'],
+    [ids.navigationFeature, 'Explicit Roots & Virtual Orphans'],
     [ids.editorFeature, 'Declaration/Block Code Editor with UUID Pills'],
     [ids.historyFeature, 'Semantic VCS & Named Checkpoints'],
     [ids.runnerFeature, 'One-Way TypeScript Export & Local Runner'],
