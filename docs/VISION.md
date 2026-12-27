@@ -1,10 +1,53 @@
 > **Agents MUST NOT read `docs/VISION.md` by default. Only read it when the owner explicitly asks (e.g., brainstorming, roadmap alignment, or reconnecting with long-term direction). Nothing in `docs/VISION.md` is an active requirement or architectural constraint.**
 
-# Possible directions for kolko
+# kolko vision index
 
-1. **Self-hosting.** Build v2 inside v1. Move the work into v2 gradually until it replaces v1.
-2. **Empty shell.** Explore moving from React and Vite to TanStack Query and TanStack Start, possibly with React Server Components. Components could declare data and Trait contracts and plug into a minimal kernel for any matching Entity.
-3. **Cross-file transclusion.** Use Loro character cursors and spans to reference as little as one character from another Entity. Allow a reference to fork or detach into an independent copy. Save the UX for a dedicated grilling session after daily use reveals what matters.
-4. **Code as Entities.** Represent individual code units and their relationships in the graph, with Traits such as `fileType: "ts"`. Compile the graph into a conventional file tree or bundle only as a build target.
-5. **Content addressing.** Defer Unison-style hashing of abstract syntax trees (ASTs) and Entities until a concrete limitation in daily work calls for it.
-6. **Optional 2D graph.** Start with Command Palette drill-down, Canvas and Peek. Revisit the wire view in `archive/activity-logger-pre-pivot` only if daily use shows a need to see nodes and connections in space.
+- **Created** 2026-12-22
+- **Updated** 2026-12-27
+
+For the full conceptual model, read [2026-12-26-ast-paradigm-and-v2-architecture.md](vision/2026-12-26-ast-paradigm-and-v2-architecture.md).
+Jump to the [Q1–Q17 decision log](vision/2026-12-26-ast-paradigm-and-v2-architecture.md#5-architectural-decisions-log-settled-via-grilling-rounds-q1q17) or [Walkthroughs A–D](vision/2026-12-26-ast-paradigm-and-v2-architecture.md#9-concrete-end-to-end-walkthroughs-reference-mental-models) for worked examples of verification, launching, infrastructure and living documentation.
+
+## From v1 to self-hosting
+
+1. **Self-hosting in three stages (v1 → v2.0 → v2.1+).**
+   Use v1 to author, export and launch v2.0. Retire v1 once v2.0 can edit, checkpoint, rebuild and reboot itself.
+   Build the richer tools below inside v2.1+.
+
+2. **Data structures first.**
+   Keep code in a persistent graph and generate files for external tools. Start with TypeScript declarations and blocks in v2.0.
+   Eventually edit the full abstract syntax tree (AST), down to each expression, `if` and operator such as `+`.
+
+3. **Cross-file transclusion.**
+   Use Loro cursors to track a live span from another document, even a single character.
+   Detach or fork the span when the two copies should evolve independently.
+
+## From Goals to working systems
+
+4. **Fractal Goals and multiple realizations.**
+   A solution to one Goal can introduce smaller Goals for its parts. Depending on the environment, the same Goal could be met by TypeScript, Rust, C, assembly, a binary blob or a human standard operating procedure (SOP).
+
+5. **Language-agnostic I/O contracts.**
+   Attach Verifiers to graph interfaces to check whether one component's outputs satisfy another's inputs before compilation.
+   The same check could connect a typed module, a script and a binary.
+
+6. **Independent UI libraries and an empty-shell runtime.**
+   Share components across apps in `shadcn`-style libraries. An empty shell could load a component when its data requirements and environment capabilities match, such as React and Tailwind support.
+
+7. **Composable infrastructure.**
+   Model remote Runners and Verifiers as nodes that provision and check services such as Redis or Cloudflare.
+   A human Runner could handle approvals or other steps that need a person.
+
+## History and discovery
+
+8. **Distributed semantic version control.**
+   Extend the local operation history with Tree CRDTs for concurrent moves and Pijul-style commutative patches for sync.
+   Independent changes could travel separately while preserving the identities of the affected Nodes.
+
+9. **Emerging structure and playback.**
+   Let rough notes acquire structure through Links. Replay a journal of actions to recover context, and let AI resurface earlier work relevant to the current Goal.
+   External agent adapters would use the same semantic Action bus as the UI.
+
+10. **Optional 2D spatial graph.**
+    Add a spatial view when following one path at a time obscures relationships.
+    A map of shared children and dependencies could complement the Command Palette, Canvas and PeekStack.
