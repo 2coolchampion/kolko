@@ -185,6 +185,7 @@ export function openKolkoStore(dataDir: string) {
   }
 
   return {
+    dataDir: resolve(dataDir),
     close() { db.close(); },
 
     listEntities({ recent, roots, q = '', limit }: ListOptions = {}) {

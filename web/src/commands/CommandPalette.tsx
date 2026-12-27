@@ -7,6 +7,7 @@ import { browseRows, type BrowseItem } from './browse';
 import { getTheme, setTheme, subscribeTheme, themes } from '../theme';
 import { Icon } from '../Icon';
 import { CardClose } from '../canvas/CardClose';
+import type { CradleControls } from '../canvas/CradleCard';
 import { AlongsideButton } from '../canvas/Alongside';
 import { PaletteTabs } from './PaletteTabs';
 import { PaletteSearchInput } from './PaletteSearchInput';
@@ -91,6 +92,7 @@ function Shortcuts() {
 }
 
 type Props = {
+  v2: CradleControls;
   mode: Mode;
   switchMode: (mode: Mode) => void;
   items: GraphEntity[];
@@ -104,7 +106,7 @@ type Props = {
   close: () => void;
 };
 
-export function CommandPalette({ mode, switchMode, items, active, split, select, choose, create, attach, refresh, close }: Props) {
+export function CommandPalette({ mode, switchMode, items, active, split, select, choose, create, attach, refresh, close, v2 }: Props) {
   const [query, change] = useState('');
   const [path, setPath] = useState<BrowseItem[]>([]);
   const [results, setResults] = useState<GraphEntity[]>();
@@ -160,6 +162,12 @@ export function CommandPalette({ mode, switchMode, items, active, split, select,
       { label: 'Toggle Root Node', run: () => finish(patchEntity(active.id, { is_root: !active.is_root })) },
     ] : [],
     ...split ? [{ label: 'Open an Entity side by side', run: () => go('Open an Entity side by side') }] : [],
+    ...v2.busy ? [] : [{ label: 'Launch Kolko v2', run: () => {
+      close();
+      if (v2.status === 'running' && v2.url) window.open(v2.url, '_blank', 'noopener');
+      else v2.launch();
+    } }],
+    ...v2.status === 'running' && !v2.busy ? [{ label: 'Stop Kolko v2', run: () => { close(); v2.stop(); } }] : [],
     ...themes.map(choice => ({
       label: 'Theme: ' + choice[0].toUpperCase() + choice.slice(1), checked: theme === choice,
       run: () => { setTheme(choice); close(); },

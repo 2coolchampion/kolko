@@ -2,12 +2,23 @@ import { createReadStream, existsSync, realpathSync, statSync } from 'node:fs';
 import { createServer as httpServer, type IncomingMessage } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import { openKolkoStore, StoreError, type KolkoStore } from './store.ts';
+import { createV2Cradle } from './v2-cradle.ts';
 
 interface ServerOptions {
   dataDir?: string;
   store?: KolkoStore;
   staticDir?: string;
   maxBlobBytes?: number;
+  v2Cradle?: ReturnType<typeof createV2Cradle>;
+}
+
+function localRequest(req: IncomingMessage) {
+  const { host, origin } = req.headers;
+  const peer = req.socket.remoteAddress;
+  return (!peer || ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(peer)) &&
+    /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host ?? '') &&
+    (origin === undefined || origin === 'http://' + host) &&
+    req.headers['sec-fetch-site'] !== 'cross-site';
 }
 
 async function body(req: IncomingMessage, limit: number) {
@@ -66,6 +77,10 @@ function disposition(name: string, mime: string) {
 
 export function createServer(options: ServerOptions = {}) {
   const store = options.store ?? openKolkoStore(options.dataDir ?? process.env.KOLKO_DATA_DIR ?? './.kolko-data');
+  const cradle = options.v2Cradle ?? createV2Cradle({
+    v1DataDir: store.dataDir, repoRoot: resolve(import.meta.dirname, '../../..'),
+  });
+  let closing: Promise<void> | undefined;
   const server = httpServer(async (req, res) => {
     function json(value: unknown, status = 200) {
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -97,6 +112,14 @@ export function createServer(options: ServerOptions = {}) {
         }
       } else if (extra === undefined) {
         if (resource === 'health' && id === undefined && method === 'GET') return json({ ok: true });
+        if (resource === 'bootstrap' && id === 'v2') {
+          if (!localRequest(req)) return json({ error: 'Local requests only' }, 403);
+          res.setHeader('Cache-Control', 'no-store');
+          if (method === 'GET' && action === 'status') return json(cradle.getStatus());
+          if (closing) return json({ error: 'Server shutting down' }, 503);
+          if (method === 'POST' && action === 'launch') return json(await cradle.launch());
+          if (method === 'POST' && action === 'stop') return json(await cradle.stop());
+        }
         if (resource === 'entities' && id === undefined) {
           if (method === 'GET') return json({ entities: store.listEntities({
             recent: query.get('recent') === '1', roots: query.get('roots') === '1',
@@ -157,9 +180,13 @@ export function createServer(options: ServerOptions = {}) {
     }
   });
 
-  async function close() {
-    await new Promise<void>(resolve => server.close(() => resolve()));
-    if (!options.store) store.close();
+  function close() {
+    if (closing) return closing;
+    const closed = new Promise<void>(resolve => server.close(() => resolve()));
+    closing = Promise.all([closed, cradle.stop()]).then(() => {
+      if (!options.store) store.close();
+    });
+    return closing;
   }
   return { server, store, close };
 }

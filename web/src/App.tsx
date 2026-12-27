@@ -4,6 +4,7 @@ import type { GraphEntity, GraphEntityDetail } from '@kolko/core';
 import { createEntity, getEntity, listEntities, patchEntity } from './api';
 import { canOpenAlongside } from './canvas/Alongside';
 import CanvasWorkspace from './canvas/CanvasWorkspace';
+import { CradleCard, useCradle } from './canvas/CradleCard';
 import { PeekStack, usePeeks } from './canvas/PeekStack';
 import { discovery } from './entities';
 import { dismissShortcuts, initialState, navigate } from './canvas/navigation';
@@ -22,6 +23,7 @@ export default function App() {
   const [selected, select] = useState<string>();
   const file = useRef<HTMLInputElement>(null);
   const peeks = usePeeks();
+  const v2 = useCradle();
   const previous = useRef(initialState);
 
   useEffect(() => {
@@ -85,6 +87,7 @@ export default function App() {
       </button>
     </div>
     {error && <div role="alert" className="canvas-error">{error}<button onClick={refresh}>Retry</button></div>}
+    {activeId && v2.error && <div role="alert" className="canvas-error">{v2.error}</div>}
     {!activeId ? <div className="canvas-stage">
       <div className="discovery">
         <button className="primary" onClick={create}><Icon name="plus" />New Entity</button>
@@ -100,6 +103,7 @@ export default function App() {
             {orphans.map(entityRow)}
           </details>}
         </section>
+        <CradleCard {...v2} />
       </div>
     </div> : <CanvasWorkspace items={items} details={details} state={state} dispatch={dispatch}
       peek={peeks.open} selected={palette ? selected : undefined}>
@@ -117,7 +121,7 @@ export default function App() {
     </PeekStack>
     {palette && <CommandPalette mode={palette} switchMode={show} close={() => show(undefined)}
       items={items} active={active} split={focusIds.length === 1} select={select}
-      create={create} attach={() => file.current?.click()} refresh={refresh}
+      create={create} attach={() => file.current?.click()} refresh={refresh} v2={v2}
       choose={(id, how) => {
         if (how === 'peek') peeks.open(id);
         else if (how === 'alongside') alongside(id);

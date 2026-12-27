@@ -1,5 +1,6 @@
 import type { BlobMetadata, GraphEdge, GraphEntity, GraphEntityDetail, LinkedGraphEntity } from '@kolko/core';
-import type { CreateEntity, EntityPatch, ListOptions } from '@kolko/server';
+import type { CreateEntity, EntityPatch, ListOptions, V2CradleStatus } from '@kolko/server';
+export type { V2CradleStatus };
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) {
@@ -21,6 +22,10 @@ function json(method: string, body: object) {
 const entity = (id: string) => 'entities/' + encodeURIComponent(id);
 type Deleted = { deleted: true; id: string };
 type Saved = Pick<GraphEntity, 'plain_text' | 'revision' | 'updated_at'> & { entity_id: string };
+
+export const getV2Status = () => request<V2CradleStatus>('bootstrap/v2/status');
+export const launchV2 = () => request<V2CradleStatus>('bootstrap/v2/launch', { method: 'POST' });
+export const stopV2 = () => request<V2CradleStatus>('bootstrap/v2/stop', { method: 'POST' });
 
 export async function listEntities({ recent, roots, q, limit }: ListOptions = {}) {
   const params = new URLSearchParams();

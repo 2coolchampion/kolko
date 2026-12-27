@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 import { defineConfig } from '@playwright/test';
 
-const chrome = '/usr/bin/google-chrome';
+const chrome = ['/usr/bin/google-chrome'];
+if (process.platform === 'darwin') chrome.push('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
 export default defineConfig({
   testDir: './e2e',
   workers: 1,
@@ -10,7 +11,8 @@ export default defineConfig({
   use: {
     browserName: 'chromium',
     launchOptions: {
-      executablePath: process.env.PLAYWRIGHT_CHROME_PATH || (existsSync(chrome) ? chrome : undefined),
+      args: ['--disable-crash-reporter'],
+      executablePath: process.env.PLAYWRIGHT_CHROME_PATH || chrome.find(path => existsSync(path)),
     },
     viewport: { width: 1440, height: 1100 },
   },

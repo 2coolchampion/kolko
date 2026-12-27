@@ -175,4 +175,19 @@
 .entity-row button:first-child { flex: 1; justify-content: start; text-align: left; overflow-wrap: anywhere; color: var(--text-primary); }
 .entity-row button + button { font-size: 12px; color: var(--text-secondary); }
 .discovery .entity-row { min-height: 40px; }
+.cradle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+}
+.cradle h2, .cradle small { margin: 0; }
+.cradle a { color: inherit; padding: 6px 10px; text-underline-offset: 3px; }
+.cradle [role=alert] { width: 100%; }
+.cradle [role=alert], .canvas-error { max-width: calc(100vw - 32px); max-height: 10em; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
 .canvas-error { position: fixed; z-index: 20; bottom: 12px; left: 16px; background: var(--bg-elevated); }
