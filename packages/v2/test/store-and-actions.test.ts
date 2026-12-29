@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { ONTOLOGY_IDS, dispatchAction, seedCoreOntology } from '../src/index.ts';
+import { ONTOLOGY_IDS, RELATION_GOAL_IDS, RELATION_TYPE_IDS, dispatchAction, seedCoreOntology } from '../src/index.ts';
 import { graph } from './fixture.ts';
 
 test('one action creates a searchable node with a reified parent link', () => {
@@ -27,7 +27,81 @@ test('ontology is ordinary indexed graph data and seeding twice is inert', () =>
   expect(store.listLinks({ sourceId: result.result.id })[0]?.predicate).toBe('instance_of');
 });
 
-test.each(['contains', 'subtype_of', 'belongs_to_module'])('%s rejects cycles and self-links across edits', predicate => {
+test('self-explaining ontology seeds concepts, relation types, and justifying goals with zero hidden booleans', () => {
+  const { store } = graph();
+  seedCoreOntology(store);
+  const seq = store.getCurrentOpSeq();
+  seedCoreOntology(store);
+  expect(store.getCurrentOpSeq()).toBe(seq);
+
+  // Zero non-index orphans.
+  const orphans = store.listNodes({ kind: 'thing' }).filter(n => !n.contains_parent_count && !n.payload.isIndex);
+  expect(orphans).toEqual([]);
+
+  // New ontology subsumption hierarchy.
+  const subtype = (sourceId: string) => store.listLinks({ sourceId, predicate: 'subtype_of' }).map(l => l.target_id);
+  expect(subtype(ONTOLOGY_IDS.RelationType)).toEqual([ONTOLOGY_IDS.Thing]);
+  expect(subtype(ONTOLOGY_IDS.FilterLens)).toEqual([ONTOLOGY_IDS.Information]);
+  expect(subtype(ONTOLOGY_IDS.StateMachine)).toEqual([ONTOLOGY_IDS.Process]);
+  expect(subtype(ONTOLOGY_IDS.Pipeline)).toEqual([ONTOLOGY_IDS.StateMachine]);
+  expect(subtype(ONTOLOGY_IDS.ActionStep)).toEqual([ONTOLOGY_IDS.Action]);
+
+  // Every seeded concept realizes at least one core rule Goal.
+  for (const id of [ONTOLOGY_IDS.RelationType, ONTOLOGY_IDS.FilterLens, ONTOLOGY_IDS.StateMachine,
+    ONTOLOGY_IDS.Pipeline, ONTOLOGY_IDS.ActionStep]) {
+    const goalIds = store.listLinks({ sourceId: id, predicate: 'realizes' }).map(l => l.target_id);
+    expect(goalIds.length).toBeGreaterThan(0);
+    for (const goalId of goalIds) {
+      expect(store.listLinks({ sourceId: goalId, predicate: 'instance_of' }).map(l => l.target_id))
+        .toEqual([ONTOLOGY_IDS.Goal]);
+    }
+  }
+
+  // Every seeded RelationType node is classified via instance_of (no hidden booleans) and realizes its Goal.
+  const expectedPredicates = ['contains', 'belongs_to_module', 'realizes', 'references', 'subtype_of', 'instance_of',
+    'verified_by', 'depends_on', 'relates_to', 'asserts', 'defines_lens', 'has_routine', 'has_step', 'targets'] as const;
+  expect(Object.keys(RELATION_TYPE_IDS)).toEqual([...expectedPredicates]);
+  for (const predicate of expectedPredicates) {
+    const id = RELATION_TYPE_IDS[predicate];
+    const goalId = RELATION_GOAL_IDS[predicate];
+    const node = store.getNode(id)!;
+    expect(node).toMatchObject({ title: predicate, contains_parent_count: 1 });
+    expect(node.payload.text).toEqual(expect.any(String));
+    expect(node.payload.inverseLabel).toEqual(expect.any(String));
+    expect(node.payload.isHierarchical).toEqual(expect.any(Boolean));
+    expect(node.payload).not.toHaveProperty('isRelationType');
+    expect(node.payload).not.toHaveProperty('isLensContract');
+    expect(node.payload).not.toHaveProperty('isRoutine');
+    expect(store.listLinks({ sourceId: id, predicate: 'instance_of' }).map(l => l.target_id))
+      .toEqual([ONTOLOGY_IDS.RelationType]);
+    expect(store.listLinks({ sourceId: id, predicate: 'realizes' }).map(l => l.target_id))
+      .toEqual([goalId]);
+    expect(store.listLinks({ sourceId: goalId, predicate: 'instance_of' }).map(l => l.target_id))
+      .toEqual([ONTOLOGY_IDS.Goal]);
+    expect(store.getNode(goalId)?.contains_parent_count).toBe(1);
+  }
+});
+
+test('has_step counts as a hierarchical parent and rejects cycles including mixed containment cycles', () => {
+  const { store, thing } = graph();
+  seedCoreOntology(store);
+  const pipeline = thing('Pipeline');
+  const stepA = dispatchAction(store, {
+    type: 'CreateNode', title: 'Step A', parentId: pipeline, parentPredicate: 'has_step',
+    instanceOfId: ONTOLOGY_IDS.ActionStep,
+  }).result.id;
+  const stepB = dispatchAction(store, {
+    type: 'CreateNode', title: 'Step B', parentId: stepA, parentPredicate: 'has_step',
+  }).result.id;
+  expect(store.getNode(stepA)?.contains_parent_count).toBe(1);
+  expect(store.getNode(stepB)?.contains_parent_count).toBe(1);
+  expect(() => dispatchAction(store, { type: 'CreateLink', sourceId: stepB, targetId: pipeline, predicate: 'has_step' }))
+    .toThrow('Cycle');
+  expect(() => dispatchAction(store, { type: 'CreateLink', sourceId: stepB, targetId: pipeline, predicate: 'contains' }))
+    .toThrow('Cycle');
+});
+
+test.each(['contains', 'subtype_of', 'belongs_to_module', 'has_step'])('%s rejects cycles and self-links across edits', predicate => {
   const { store, thing } = graph();
   const a = thing('a'), b = thing('b'), c = thing('c');
   const edge = (sourceId: string, targetId: string, p = predicate) =>

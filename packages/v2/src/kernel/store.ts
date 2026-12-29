@@ -83,7 +83,7 @@ export function openV2Store(dataDir: string) {
   `);
 
   const projection = `n.*, (SELECT count(*) FROM links WHERE target_id=n.id AND deleted_at IS NULL
-    AND predicate IN ('contains','belongs_to_module')) AS contains_parent_count`;
+    AND predicate IN ('contains','belongs_to_module','has_step')) AS contains_parent_count`;
   function getNode(id: string) {
     const row = db.prepare(`SELECT ${projection} FROM nodes n WHERE n.id=?`).get(id);
     return row ? node(row) : null;
@@ -250,8 +250,10 @@ export interface Transaction {
 function validateEdge(db: DatabaseSync, edge: KolkoLink) {
   const { source_id, target_id, predicate } = edge;
   if (source_id === target_id) conflict('Self-link');
-  if (!['contains', 'belongs_to_module', 'subtype_of'].includes(predicate)) return;
-  const hierarchy = predicate === 'subtype_of' ? "predicate='subtype_of'" : "predicate IN ('contains','belongs_to_module')";
+  if (!['contains', 'belongs_to_module', 'has_step', 'subtype_of'].includes(predicate)) return;
+  const hierarchy = predicate === 'subtype_of'
+    ? "predicate='subtype_of'"
+    : "predicate IN ('contains','belongs_to_module','has_step')";
   if (db.prepare(`WITH RECURSIVE path(id) AS (
     SELECT ? UNION SELECT target_id FROM links JOIN path ON source_id=path.id
     WHERE deleted_at IS NULL AND ${hierarchy}

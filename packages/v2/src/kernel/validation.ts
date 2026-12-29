@@ -42,7 +42,7 @@ const event = {
 type Rules = Record<string, (x: unknown) => boolean>;
 const actions: Record<SemanticAction['type'], Rules> = {
   CreateNode: { id: optional(uuid), title: name, kind: optional(oneOf(...nodeKinds.filter(k => k !== 'link'))),
-    parentId: optional(uuid), parentPredicate: optional(oneOf('contains', 'belongs_to_module')),
+    parentId: optional(uuid), parentPredicate: optional(oneOf('contains', 'belongs_to_module', 'has_step')),
     instanceOfId: optional(uuid), orderIndex: optional(integer), payload: optional(jsonRecord) },
   RenameSymbol: { nodeId: uuid, newName: name },
   UpdatePayload: { nodeId: uuid, payload: jsonRecord, replace: optional(bool) },

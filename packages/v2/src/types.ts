@@ -54,7 +54,7 @@ export type SourceMapEntry = { nodeId: string; symbolName: string; startLine: nu
 export type Checkpoint = { id: string; name: string; description: string; op_seq: number; created_at: number };
 export type SemanticAction =
   | { type: 'CreateNode'; id?: string; kind?: Exclude<NodeKind, 'link'>; title: string; payload?: Payload;
-      instanceOfId?: string; parentId?: string; parentPredicate?: 'contains' | 'belongs_to_module'; orderIndex?: number }
+      instanceOfId?: string; parentId?: string; parentPredicate?: 'contains' | 'belongs_to_module' | 'has_step'; orderIndex?: number }
   | { type: 'RenameSymbol'; nodeId: string; newName: string }
   | { type: 'UpdatePayload'; nodeId: string; payload: Payload; replace?: boolean }
   | { type: 'DeleteNode' | 'RestoreNode'; nodeId: string }
