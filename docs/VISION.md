@@ -6,6 +6,7 @@
 - **Updated** 2026-12-29
 
 For the full conceptual model, read [2026-12-26-ast-paradigm-and-v2-architecture.md](vision/2026-12-26-ast-paradigm-and-v2-architecture.md) and the [2026-12-29 Kolko Ontology & Empty-Shell UI Addendum](vision/2026-12-29-kolko-ontology-and-empty-shell.md).
+For a worked conversation example on crafting rigorous ontology and glossary definitions, see [2026-12-26-conversation-defining-the-goal.md](vision/2026-12-26-conversation-defining-the-goal.md).
 Jump to the [Q1–Q17 decision log](vision/2026-12-26-ast-paradigm-and-v2-architecture.md#5-architectural-decisions-log-settled-via-grilling-rounds-q1q17) or [Walkthroughs A–D](vision/2026-12-26-ast-paradigm-and-v2-architecture.md#9-concrete-end-to-end-walkthroughs-reference-mental-models) for worked examples of verification, launching, infrastructure and living documentation.
 
 ## From v1 to self-hosting

@@ -2,7 +2,7 @@
 
 * **Created:** 2026-12-26
 * **Updated:** 2026-12-26
-* **Status:** Settled conceptual architecture & v1 → v2.0 → v2.1+ boundary (from structured grilling rounds Q1–Q17, synthesized with `2026-12-26-defining-the-goal.md`)
+* **Status:** Settled conceptual architecture & v1 → v2.0 → v2.1+ boundary (from structured grilling rounds Q1–Q17, synthesized with [2026-12-26-conversation-defining-the-goal.md](2026-12-26-conversation-defining-the-goal.md))
 * **Purpose:** Provide future human sessions and coding agents with a high-signal, unambiguous mental model of Kolko's data-structures-first paradigm, core ontology, semantic VCS, `Verifier`/Runner execution bridge, and concrete staging boundaries—without bloating `docs/GLOSSARY.md` or active v1 task context.
 
 ---
@@ -53,7 +53,7 @@ In Kolko, a persistent **graph of nodes** (expressions, code declarations, UI co
 
 ---
 
-## 4. Aligned Core Ontology (Synthesized from `2026-12-26-defining-the-goal.md`)
+## 4. Aligned Core Ontology (Synthesized from [2026-12-26-conversation-defining-the-goal.md](2026-12-26-conversation-defining-the-goal.md))
 
 ### 4.1 Map vs. Territory: `Node` vs. `Thing` (and `Information`)
 * **`Node` (Storage / Plumbing Layer — the Map):** The database record itself (UUID, payload bytes, `op_seq` history, storage timestamps, tombstones). Solves the Map-vs-Territory bug (e.g., when a record was created in SQLite vs. when Napoleon was born).
