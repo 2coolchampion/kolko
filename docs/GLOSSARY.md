@@ -20,7 +20,14 @@ Content expressed in the graph, including drafts, false claims and executable in
 _Avoid_: Knowledge when truth or justification is uncertain
 
 **Link**:
-A relationship that is itself a Thing and can acquire more participants or qualifications.
+A pure reified binary connection (`source → target`) with a permanent UUID and optional `slots`. Constructs with three or more participants are modeled as ordinary `Process`, `Event` or `Thing` Nodes linked by binary edges.
+_Avoid_: N-ary hyperedge
+
+**RelationType**:
+A first-class editable Node defining a Link predicate, its inverse label and the justifying Goal it serves.
+
+**FilterLens**:
+A subgraph-scoped filter contract attached to an ancestor Node via `defines_lens` to expose relevant predicates dynamically.
 
 **Edge**:
 A directed v1 relationship between Entities. A containment Edge points from parent to child.
@@ -52,6 +59,18 @@ A check that determines whether a claim, Goal or relationship holds.
 
 **Runner**:
 A host process or person with the capabilities to carry out an action or check.
+
+**StateMachine**:
+A runnable graph supertype of `Process` made of states connected by guarded transitions.
+
+**Pipeline**:
+A linear, step-by-step subtype of `StateMachine`.
+
+**ActionStep**:
+An ordered executable step linked via `has_step`.
+
+**Execution Runner**:
+A separate generic runtime surface executing graph `StateMachine` and `Pipeline` Nodes apart from pure information inspection.
 
 **Semantic Action**:
 A named operation expressing the intent of a graph change, such as moving a Node.

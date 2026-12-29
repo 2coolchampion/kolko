@@ -3,9 +3,9 @@
 # kolko vision index
 
 - **Created** 2026-12-22
-- **Updated** 2026-12-27
+- **Updated** 2026-12-29
 
-For the full conceptual model, read [2026-12-26-ast-paradigm-and-v2-architecture.md](vision/2026-12-26-ast-paradigm-and-v2-architecture.md).
+For the full conceptual model, read [2026-12-26-ast-paradigm-and-v2-architecture.md](vision/2026-12-26-ast-paradigm-and-v2-architecture.md) and the [2026-12-29 Kolko Ontology & Empty-Shell UI Addendum](vision/2026-12-29-kolko-ontology-and-empty-shell.md).
 Jump to the [Q1–Q17 decision log](vision/2026-12-26-ast-paradigm-and-v2-architecture.md#5-architectural-decisions-log-settled-via-grilling-rounds-q1q17) or [Walkthroughs A–D](vision/2026-12-26-ast-paradigm-and-v2-architecture.md#9-concrete-end-to-end-walkthroughs-reference-mental-models) for worked examples of verification, launching, infrastructure and living documentation.
 
 ## From v1 to self-hosting
@@ -34,9 +34,8 @@ Jump to the [Q1–Q17 decision log](vision/2026-12-26-ast-paradigm-and-v2-archit
 6. **Independent UI libraries and an empty-shell runtime.**
    Share components across apps in `shadcn`-style libraries. An empty shell could load a component when its data requirements and environment capabilities match, such as React and Tailwind support.
 
-7. **Composable infrastructure.**
-   Model remote Runners and Verifiers as nodes that provision and check services such as Redis or Cloudflare.
-   A human Runner could handle approvals or other steps that need a person.
+7. **Composable infrastructure & conditional State Machines (High-ROI v2.1 Priority).**
+   Model `StateMachine` as the runnable supertype (`State` nodes + guarded `transitions_to` links, with linear `Pipeline` as a subtype) driven by a generic Execution Runner / State Machine viewer—separate from pure information inspection—before specializing UIs for backups, apps, and human-in-the-loop AI orchestrators. Model remote Runners and Verifiers as nodes that provision and check services such as Redis or Cloudflare.
 
 ## History and discovery
 
